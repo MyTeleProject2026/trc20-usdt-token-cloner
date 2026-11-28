@@ -37,3 +37,16 @@ The supplied Dribbble CDN image URL could not be retrieved in this execution env
 - No TRON Mainnet transaction was signed or broadcast.
 - The Sponsor `ln` runtime defect is not marked fixed by this UI change. It still needs the browser's expanded JavaScript stack and component trace.
 - The latest CSS/theme commits must pass GitHub CI and deploy on both existing Render services before production status can be reported as current.
+
+
+## Sponsor workspace information architecture update
+
+The Sponsor workspace now exposes the existing functions through dedicated navigation destinations:
+
+- `sponsor`: Dashboard Home — existing API readiness, account authorization, enrollment and unlock controls.
+- `sponsor-assets`: Assets — existing Sponsor TRX/USDT balances, receive/deposit panel, transaction history context and account/session security.
+- `sponsor-resources`: Stake 2.0 — existing Stake 2.0 stake, delegate, reclaim, unfreeze and matured withdrawal controls.
+- `sponsor-automation`: Provide resources to Owner — existing target-based provisioning and resource preflight.
+- `sponsor-activity`: Activity & audit — existing local activity and durable operation ledger.
+
+The Sponsor mobile bottom navigation now gives Home, Stake 2.0, Provide and Assets four primary destinations plus More; Activity remains available from More. The five-column mobile layout is explicitly set for this arrangement. These are route/layout reorganizations of existing handlers and data, not new on-chain capabilities.
