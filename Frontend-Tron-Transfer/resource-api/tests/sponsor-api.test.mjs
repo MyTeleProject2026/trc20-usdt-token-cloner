@@ -1335,6 +1335,8 @@ test('Sponsor submit uses the server KMS signer behind the explicit gate and per
   }
   const { api, env } = setup({ database, databaseUrl, expectedDatabaseIdentitySha256, engine, kmsSigner })
   env.TRON_KMS_SIGNING_ENABLED = 'true'
+  env.OWNER_KMS_KEY_ARN = 'arn:aws:kms:ap-southeast-1:123456789012:key/00000000-0000-0000-0000-000000000001'
+  env.SPONSOR_KMS_KEY_ARN = 'arn:aws:kms:ap-southeast-1:123456789012:key/00000000-0000-0000-0000-000000000002'
   const token = await authenticated(api)
   const intent = await call(api, 'POST', '/api/sponsor/intent', {
     operation: 'stake', resource: 'ENERGY', amountSun: '1000000', idempotencyKey: operationReference,
