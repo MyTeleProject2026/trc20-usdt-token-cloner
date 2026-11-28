@@ -80,9 +80,10 @@ class SponsorWorkspaceErrorBoundary extends React.Component {
 }
 
 const NAV_ITEMS = [
-  { id: 'sponsor', group: 'Sponsor', label: 'Sponsor overview', shortLabel: 'Overview', description: 'Independent Sponsor wallet · live capacity and execution readiness', icon: ShieldCheck },
-  { id: 'sponsor-resources', group: 'Sponsor', label: 'Resource markets', shortLabel: 'Resources', description: 'Energy, Bandwidth, staking and delegation controls', icon: Activity },
-  { id: 'sponsor-automation', group: 'Provisioning', label: 'Automation & limits', shortLabel: 'Automation', description: 'Owner resource targets, preflight and guarded automation', icon: Network },
+  { id: 'sponsor', group: 'Sponsor', label: 'Dashboard Home', shortLabel: 'Home', description: 'Sponsor workspace readiness and guarded account controls', icon: ShieldCheck },
+  { id: 'sponsor-assets', group: 'Sponsor', label: 'Assets', shortLabel: 'Assets', description: 'Sponsor TRX and official USDT balances, receive address and wallet activity', icon: Wallet },
+  { id: 'sponsor-resources', group: 'Sponsor', label: 'Stake 2.0', shortLabel: 'Stake 2.0', description: 'Sponsor staking, Energy/Bandwidth delegation, reclaim and unfreeze controls', icon: Activity },
+  { id: 'sponsor-automation', group: 'Provisioning', label: 'Provide resources to Owner', shortLabel: 'Provide', description: 'Owner resource targets, live preflight and guarded Sponsor provisioning', icon: Network },
   { id: 'sponsor-activity', group: 'Audit', label: 'Activity & audit', shortLabel: 'Activity', description: 'Sponsor operations, wallet transactions and verification history', icon: History },
   { id: 'home', group: 'Overview', label: 'Home', shortLabel: 'Home', description: 'Global operations overview · TRON Mainnet', icon: Network },
   { id: 'monitor', group: 'Overview', label: 'Live monitor', shortLabel: 'Live Monitor', description: 'Live infrastructure, MCP execution, Mainnet resources and confirmed activity', icon: Activity },
