@@ -6,6 +6,7 @@ import {
   assertKmsSignerConfiguration,
   parseKmsEcdsaDerSignature,
   recoverTronKmsSignature,
+  createKmsTronSigner,
 } from '../kms-tron-signer.mjs'
 
 const OWNER = 'TNj5wv4bC5bYTrYWBLPmcxUPRRdx9GRVwp'
@@ -96,6 +97,69 @@ test('KMS configuration fails closed unless both existing Owner and Sponsor addr
     role: 'owner', enabled: true,
     env: { TRON_OWNER_ADDRESS: OWNER, SPONSOR_MAINNET_ADDRESS: OWNER, OWNER_KMS_KEY_ARN: ownerArn, SPONSOR_KMS_KEY_ARN: sponsorArn },
   }), error => error.code === 'KMS_OWNER_SPONSOR_IDENTITIES_NOT_DISTINCT')
+})
+
+
+function derInteger(hex) {
+  let bytes = Buffer.from(hex.replace(/^0x/i, ''), 'hex')
+  while (bytes.length > 1 && bytes[0] === 0) bytes = bytes.subarray(1)
+  if (bytes[0] & 0x80) bytes = Buffer.concat([Buffer.from([0]), bytes])
+  return Buffer.concat([Buffer.from([0x02, bytes.length]), bytes])
+}
+function derSignature(signature) {
+  const r = derInteger(signature.r)
+  const s = derInteger(signature.s)
+  const body = Buffer.concat([r, s])
+  return Buffer.concat([Buffer.from([0x30, body.length]), body])
+}
+
+test('KMS signer signs the exact TRON txID digest and verifies distinct Owner and Sponsor public-key identities', async () => {
+  const ownerKey = new SigningKey('0x' + '11'.repeat(32))
+  const sponsorKey = new SigningKey('0x' + '22'.repeat(32))
+  const tronWeb = new TronWeb({ fullHost: 'https://api.trongrid.io' })
+  const ownerAddress = tronWeb.address.fromHex('41' + computeAddress(ownerKey.publicKey).slice(2))
+  const sponsorAddress = tronWeb.address.fromHex('41' + computeAddress(sponsorKey.publicKey).slice(2))
+  const ownerArn = 'arn:aws:kms:ap-southeast-1:123456789012:key/00000000-0000-0000-0000-000000000001'
+  const sponsorArn = 'arn:aws:kms:ap-southeast-1:123456789012:key/00000000-0000-0000-0000-000000000002'
+  const env = {
+    TRON_KMS_SIGNING_ENABLED: 'true',
+    TRON_OWNER_ADDRESS: ownerAddress,
+    SPONSOR_MAINNET_ADDRESS: sponsorAddress,
+    OWNER_KMS_KEY_ARN: ownerArn,
+    SPONSOR_KMS_KEY_ARN: sponsorArn,
+    AWS_REGION: 'ap-southeast-1',
+  }
+  const publicKeyDer = key => Buffer.concat([
+    Buffer.from('3056301006072a8648ce3d020106052b8104000a034200', 'hex'),
+    Buffer.from(key.publicKey.slice(2), 'hex'),
+  ])
+  const calls = []
+  const kmsClient = {
+    async send(command) {
+      const input = command.input
+      calls.push({ name: command.constructor.name, input })
+      if (input.Message) {
+        const digest = Buffer.from(input.Message).toString('hex')
+        const key = input.KeyId === ownerArn ? ownerKey : sponsorKey
+        return { KeyId: input.KeyId, Signature: derSignature(key.sign('0x' + digest)) }
+      }
+      const key = input.KeyId === ownerArn ? ownerKey : sponsorKey
+      return { KeySpec: 'ECC_SECG_P256K1', KeyUsage: 'SIGN_VERIFY', SigningAlgorithms: ['ECDSA_SHA_256'], PublicKey: publicKeyDer(key) }
+    },
+  }
+  const signer = await createKmsTronSigner({ env, tronWeb, kmsClient })
+  const rawDataHex = '01'.repeat(32)
+  const txID = createHash('sha256').update(Buffer.from(rawDataHex, 'hex')).digest('hex')
+  const transaction = { txID, raw_data_hex: rawDataHex, raw_data: { contract: [] } }
+  for (const [role, expected] of [['owner', ownerAddress], ['sponsor', sponsorAddress]]) {
+    const result = await signer.signPreparedTransaction({ role, transaction })
+    assert.equal(result.signerAddress, expected)
+    assert.deepEqual(result.signedTransaction.raw_data, transaction.raw_data)
+    assert.deepEqual(result.signedTransaction.signature, [assert.match(result.signedTransaction.signature[0], /^[0-9a-f]{130}$/) && result.signedTransaction.signature[0]])
+    assert.equal(result.digest, txID)
+  }
+  assert.equal(calls.filter(call => call.input.Message).length, 2)
+  assert.ok(calls.filter(call => call.input.Message).every(call => call.input.MessageType === 'DIGEST' && call.input.SigningAlgorithm === 'ECDSA_SHA_256'))
 })
 
 test('recoverable TRON KMS signature binds the digest to the exact existing wallet address', () => {
