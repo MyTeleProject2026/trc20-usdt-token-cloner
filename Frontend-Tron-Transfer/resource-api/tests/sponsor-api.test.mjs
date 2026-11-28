@@ -1355,7 +1355,14 @@ test('Sponsor submit uses the server KMS signer behind the explicit gate and per
 })
 
 test('Sponsor KMS mode fails closed when the server signer adapter is unavailable', async () => {
-  const { api, env } = setup()
+  const databaseUrl = 'postgres://test_user:test_password@ep-test.ap-southeast-1.aws.neon.tech/sponsor?sslmode=require'
+  const expectedDatabaseIdentitySha256 = sponsorDatabaseConnectionInfo({ DATABASE_URL: databaseUrl }).identityFingerprint
+  const engine = {
+    readiness: () => ({ clientSigningAvailable: true }),
+    prepare: async () => ({ success: true }),
+    submitSigned: async () => ({ success: true }),
+  }
+  const { api, env } = setup({ databaseUrl, expectedDatabaseIdentitySha256, engine })
   env.TRON_KMS_SIGNING_ENABLED = 'true'
   const token = await authenticated(api)
   const result = await call(api, 'POST', '/api/sponsor/operations/submit', {
