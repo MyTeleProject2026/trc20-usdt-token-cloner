@@ -372,6 +372,7 @@ export function createSponsorResourceApi({
   getDatabase = () => getPool(env),
   authenticateManagedSession = null,
   authenticateOwnerAdminSession = null,
+  kmsSigner = null,
   verifyMessage = async (message, signature) => {
     const verifier = new TronWeb({ fullHost: 'https://api.trongrid.io' })
     return verifier.trx.verifyMessageV2(message, signature)
@@ -1025,10 +1026,14 @@ export function createSponsorResourceApi({
       if (!sponsorLedgerDurabilityVerified(env)) return reply(res, 503, { success: false, error: 'sponsor-ledger-durability-not-verified' }, origin)
       if (!localSponsorSigningImplemented() || typeof engine.submitSigned !== 'function') return reply(res, 423, { success: false, error: 'sponsor-local-signer-not-implemented' }, origin)
       if (engine.readiness().clientSigningAvailable !== true) return reply(res, 423, { success: false, error: 'sponsor-mainnet-execution-gates-disabled' }, origin)
+      const kmsSigningRequested = env.TRON_KMS_SIGNING_ENABLED === 'true'
+      const kmsSigningAvailable = kmsSigningRequested && typeof kmsSigner?.signPreparedTransaction === 'function'
+      if (kmsSigningRequested && !kmsSigningAvailable) return reply(res, 503, { success: false, error: 'sponsor-kms-signer-unavailable' }, origin)
       if (!rateLimit(req, 'submit', 3)) return reply(res, 429, { success: false, error: 'rate-limited' }, origin)
       let body
       try { body = await readBody(req, 64_000) } catch (error) { return reply(res, error.status || 400, { success: false, error: error.message }, origin) }
-      if (!IDEMPOTENCY.test(String(body.operationReference || '')) || !body.signedTransaction || typeof body.signedTransaction !== 'object') {
+      if (!IDEMPOTENCY.test(String(body.operationReference || ''))
+        || (!kmsSigningAvailable && (!body.signedTransaction || typeof body.signedTransaction !== 'object'))) {
         return reply(res, 400, { success: false, error: 'invalid-signed-sponsor-transaction' }, origin)
       }
       const db = getDatabase()
@@ -1059,15 +1064,23 @@ export function createSponsorResourceApi({
           await client.query('ROLLBACK'); open = false
           return reply(res, 409, { success: false, error: 'prepared-operation-wallet-configuration-changed', retryAllowed: false }, origin)
         }
+        let signedTransaction = body.signedTransaction
+        if (kmsSigningAvailable) {
+          const kmsResult = await kmsSigner.signPreparedTransaction({ role: 'sponsor', transaction: row.prepared_transaction })
+          if (kmsResult?.signerAddress !== row.sponsor_address || !kmsResult?.signedTransaction) {
+            throw new Error('sponsor-kms-signer-identity-mismatch')
+          }
+          signedTransaction = kmsResult.signedTransaction
+        }
         const result = await engine.submitSigned({
-          signedTransaction: body.signedTransaction,
+          signedTransaction,
           preparedTransaction: row.prepared_transaction,
           operation: row.operation, resource: row.resource, amountSun: row.amount_sun, ownerAddress: row.recipient_address || row.owner_address,
           onSigned: async transactionId => {
             if (!TXID.test(transactionId || '') || transactionId !== row.prepared_transaction.txID) throw new Error('signed-transaction-id-mismatch')
             const saved = await client.query(
               "UPDATE public.tron_transfer_sponsor_operations SET status='signed-not-broadcast',transaction_id=$2,signed_transaction=$3::jsonb,updated_at=now() WHERE idempotency_key_hash=$1 AND status='reserved' AND EXISTS (SELECT 1 FROM public.tron_transfer_sponsor_control WHERE id=1 AND writes_paused=false) RETURNING id",
-              [keyHash, transactionId, JSON.stringify(body.signedTransaction)],
+              [keyHash, transactionId, JSON.stringify(signedTransaction)],
             )
             if (!saved.rowCount) throw new Error('durable-signed-transaction-persistence-or-pause-check-failed')
             // Commit the signed payload and txID before any broadcast attempt.
