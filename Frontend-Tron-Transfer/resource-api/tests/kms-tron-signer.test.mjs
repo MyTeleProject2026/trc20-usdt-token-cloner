@@ -38,6 +38,19 @@ test('KMS signer validates the Owner and Sponsor key configuration as separate i
   }
   assert.equal(assertKmsSignerConfiguration({ role: 'owner', env: common }).expectedAddress, OWNER)
   assert.equal(assertKmsSignerConfiguration({ role: 'sponsor', env: common }).expectedAddress, SPONSOR)
+  assert.equal(assertKmsSignerConfiguration({ role: 'owner', env: common }).region, 'ap-southeast-1')
+})
+
+test('KMS Owner and Sponsor keys must share a region for the server signing client', () => {
+  assert.throws(() => assertKmsSignerConfiguration({
+    role: 'owner', enabled: true,
+    env: {
+      TRON_OWNER_ADDRESS: OWNER,
+      SPONSOR_MAINNET_ADDRESS: SPONSOR,
+      OWNER_KMS_KEY_ARN: 'arn:aws:kms:ap-southeast-1:123456789012:key/00000000-0000-0000-0000-000000000001',
+      SPONSOR_KMS_KEY_ARN: 'arn:aws:kms:us-east-1:123456789012:key/00000000-0000-0000-0000-000000000002',
+    },
+  }), error => error.code === 'KMS_ROLE_KEYS_MUST_SHARE_REGION')
 })
 
 test('DER ECDSA parser extracts canonical r/s scalars', () => {
