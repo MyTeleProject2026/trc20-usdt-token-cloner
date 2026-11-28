@@ -36,7 +36,7 @@ test('exchange theme changes presentation only and retains existing Owner and Sp
   for (const route of ['home','monitor','portfolio','deposit','deploy','issuance','credits','batch','pause','minting','transfers','ownership','history','balance','withdraw-trx','withdraw-usdt']) {
     assert.ok(app.includes("id: '" + route + "'"), 'missing existing Owner route: ' + route)
   }
-  for (const route of ['sponsor','sponsor-resources','sponsor-automation','sponsor-activity']) {
+  for (const route of ['sponsor','sponsor-assets','sponsor-resources','sponsor-automation','sponsor-activity']) {
     assert.ok(app.includes("id: '" + route + "'"), 'missing existing Sponsor route: ' + route)
   }
   assert.ok(sponsor.includes('requestSponsorConfirmation'))
