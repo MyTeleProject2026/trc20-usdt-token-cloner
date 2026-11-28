@@ -522,7 +522,12 @@ test('Owner confirmation uses the server KMS signer only when the explicit KMS g
   }
   let kmsCalls = 0
   const fixture = makeExecutionFixture({
-    env: { TRON_KMS_SIGNING_ENABLED: 'true' },
+    env: {
+      TRON_KMS_SIGNING_ENABLED: 'true',
+      SPONSOR_MAINNET_ADDRESS: 'TSPz5ULCfd4zbMUCfF337KWyia8F1F5kYR',
+      OWNER_KMS_KEY_ARN: 'arn:aws:kms:ap-southeast-1:123456789012:key/00000000-0000-0000-0000-000000000001',
+      SPONSOR_KMS_KEY_ARN: 'arn:aws:kms:ap-southeast-1:123456789012:key/00000000-0000-0000-0000-000000000002',
+    },
     kmsSigner: {
       async signPreparedTransaction({ role, transaction }) {
         kmsCalls += 1
