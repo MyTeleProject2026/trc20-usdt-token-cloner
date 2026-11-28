@@ -435,20 +435,28 @@ export default function TRXMainnetPanel({ wallet, onConnect, activePage = 'home'
     let result
     try {
       if (!pendingOperation.unsignedTransaction) throw new Error('The prepared unsigned transaction is unavailable. Cancel and prepare the operation again.')
-      const signer = await getOwnerSigner()
-      const signedTransaction = await signer.trx.sign(pendingOperation.unsignedTransaction)
-      if (!Array.isArray(signedTransaction?.signature) || signedTransaction.signature.length !== 1
-        || String(signedTransaction.txID || '').toLowerCase() !== String(pendingOperation.unsignedTransaction.txID || '').toLowerCase()
-        || String(signedTransaction.raw_data_hex || '').toLowerCase() !== String(pendingOperation.unsignedTransaction.raw_data_hex || '').toLowerCase()) {
-        throw new Error('The local Owner vault did not return a signature for the exact prepared Owner operation. Nothing was submitted.')
+      const latest = await wallet.authClient.apiRequest('/api/owner/operations/' + pendingOperation.operationId)
+      if (latest?.operation?.state !== 'awaiting-confirmation') throw new Error('The durable Owner operation is no longer awaiting confirmation. Refresh its status before proceeding.')
+      const signingMode = latest.signingMode || pendingOperation.signingMode || 'client-local'
+      if (signingMode === 'kms-unavailable') throw new Error('Server-side KMS signing is enabled but its separate Owner/Sponsor key configuration is not ready. No signature or broadcast was attempted.')
+      let signedTransaction
+      if (signingMode !== 'kms-server') {
+        const signer = await getOwnerSigner()
+        signedTransaction = await signer.trx.sign(pendingOperation.unsignedTransaction)
+        if (!Array.isArray(signedTransaction?.signature) || signedTransaction.signature.length !== 1
+          || String(signedTransaction.txID || '').toLowerCase() !== String(pendingOperation.unsignedTransaction.txID || '').toLowerCase()
+          || String(signedTransaction.raw_data_hex || '').toLowerCase() !== String(pendingOperation.unsignedTransaction.raw_data_hex || '').toLowerCase()) {
+          throw new Error('The local Owner vault did not return a signature for the exact prepared Owner operation. Nothing was submitted.')
+        }
       }
+      setPendingOperation(current => current ? { ...current, signingMode } : current)
       result = await wallet.authClient.apiRequest('/api/owner/operations/' + pendingOperation.operationId + '/confirm', {
         method: 'POST', csrf: true,
         body: {
           confirmationPhrase,
           intentSha256: pendingOperation.intentSha256,
           contractAddress: pendingOperation.contractAddress,
-          signedTransaction,
+          ...(signedTransaction ? { signedTransaction } : {}),
         },
       })
     } catch (requestError) {
