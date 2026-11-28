@@ -1296,7 +1296,7 @@ test('Sponsor submit uses the server KMS signer behind the explicit gate and per
           if (sql === 'ROLLBACK') { timeline.push('rollback'); return { rowCount: 0, rows: [] } }
           if (sql.includes('SELECT writes_paused') && sql.includes('FOR SHARE')) return { rowCount: 1, rows: [{ writes_paused: false }] }
           if (sql.includes('INSERT INTO public.tron_transfer_sponsor_operations')) return { rowCount: 1, rows: [{ id: 1 }] }
-          if (sql.includes('SET prepared_transaction=')) { transactionState = 'prepared'; timeline.push('persist-prepared'); return { rowCount: 1, rows: [{ id: 1 }] }
+          if (sql.includes('SET prepared_transaction=')) { transactionState = 'prepared'; timeline.push('persist-prepared'); return { rowCount: 1, rows: [{ id: 1 }] } }
           if (sql.includes('SELECT operation,resource,amount_sun')) return { rowCount: 1, rows: [{
             operation: 'stake', resource: 'ENERGY', amount_sun: '1000000', sponsor_address: SPONSOR,
             owner_address: OWNER, recipient_address: OWNER, status: 'reserved', prepared_transaction: transaction,
