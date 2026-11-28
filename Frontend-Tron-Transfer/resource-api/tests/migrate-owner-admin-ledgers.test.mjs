@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { applyOwnerAdminMigrations, stripOuterTransactionEnvelope, LEGACY_MIGRATION_CHECKSUMS, OWNER_ADMIN_SCHEMA_FINGERPRINT, getOwnerAdminSchemaFingerprint, ownerAdminDatabaseIdentityFingerprint, assertOwnerAdminDatabaseIdentity, assertOwnerAdminMigrationSafety } from '../scripts/migrate-owner-admin-ledgers.mjs'
+import { applyOwnerAdminMigrations, stripOuterTransactionEnvelope, LEGACY_MIGRATION_CHECKSUMS, OWNER_ADMIN_SCHEMA_FINGERPRINT, getOwnerAdminSchemaFingerprint, ownerAdminDatabaseIdentityFingerprint, assertOwnerAdminDatabaseIdentity, assertOwnerAdminNeonDirectDatabaseUrl, assertOwnerAdminMigrationSafety } from '../scripts/migrate-owner-admin-ledgers.mjs'
 import { readFile } from 'node:fs/promises'
 
 test('Owner Admin migration target fingerprint pins host, database, port and role without exposing credentials',()=>{
@@ -21,6 +21,9 @@ test('Owner Admin migration target fingerprint pins host, database, port and rol
 test('Owner Admin migration target fingerprint rejects pooler URLs only at main guard, not identity parsing',()=>{
  assert.throws(()=>ownerAdminDatabaseIdentityFingerprint('not-a-database-url'),/invalid-owner-admin-database-url/)
  assert.throws(()=>ownerAdminDatabaseIdentityFingerprint('https://example.com/db'),/invalid-owner-admin-database-url/)
+ assert.equal(assertOwnerAdminNeonDirectDatabaseUrl('postgresql://owner:secret@ep-prod.ap-southeast-1.aws.neon.tech/tron-transfer').hostname,'ep-prod.ap-southeast-1.aws.neon.tech')
+ assert.throws(()=>assertOwnerAdminNeonDirectDatabaseUrl('postgresql://owner:secret@dpg-prod.singapore-postgres.render.com/tron-transfer'),/direct Neon PostgreSQL endpoint/)
+ assert.throws(()=>assertOwnerAdminNeonDirectDatabaseUrl('postgresql://owner:secret@ep-prod-pooler.ap-southeast-1.aws.neon.tech/tron-transfer'),/direct Neon PostgreSQL endpoint/)
 })
 
 

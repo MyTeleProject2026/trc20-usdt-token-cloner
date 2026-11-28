@@ -162,7 +162,9 @@ export function walletAuthDatabaseConnectionString(env = process.env) {
   const ownerAdmin = typeof env.OWNER_ADMIN_DATABASE_URL === 'string'
     ? env.OWNER_ADMIN_DATABASE_URL.trim()
     : ''
-  return ownerAdmin || sponsorDatabaseConnectionString(env)
+  // Do not let a legacy Owner Admin variable bypass the Neon-only selector.
+  if (ownerAdmin && !isRenderPostgresUrl(ownerAdmin)) return ownerAdmin
+  return sponsorDatabaseConnectionString(env)
 }
 
 export function sponsorDatabaseTargetIdentityInfo(env = process.env) {

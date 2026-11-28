@@ -288,6 +288,14 @@ test('wallet authentication prioritizes the explicitly pinned Owner Admin databa
   assert.equal(walletAuthDatabaseConnectionString({
     DATABASE_URL: unrelatedRuntime,
   }), null, 'Render PostgreSQL must never become an Owner Admin wallet-auth fallback')
+  const sponsorNeon = 'postgres://sponsor:secret@ep-sponsor.ap-southeast-1.aws.neon.tech/tron-transfer'
+  assert.equal(walletAuthDatabaseConnectionString({
+    OWNER_ADMIN_DATABASE_URL: unrelatedRuntime,
+    SPONSOR_DATABASE_URL: sponsorNeon,
+  }), sponsorNeon, 'a Render Owner Admin URL must not bypass the Neon selector')
+  assert.equal(walletAuthDatabaseConnectionString({
+    OWNER_ADMIN_DATABASE_URL: unrelatedRuntime,
+  }), null)
   assert.equal(walletAuthDatabaseConnectionString({}), null)
 })
 

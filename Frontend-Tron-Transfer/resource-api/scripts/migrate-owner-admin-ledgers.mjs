@@ -33,6 +33,19 @@ export function assertOwnerAdminDatabaseIdentity(connection, expectedFingerprint
   return actual
 }
 
+export function assertOwnerAdminNeonDirectDatabaseUrl(connection) {
+  let parsed
+  try { parsed = new URL(String(connection || '')) } catch {
+    throw new Error('Owner Admin migrations require the configured direct Neon PostgreSQL endpoint.')
+  }
+  if (!['postgres:', 'postgresql:'].includes(parsed.protocol)
+    || !parsed.hostname.toLowerCase().endsWith('.neon.tech')
+    || parsed.hostname.toLowerCase().includes('-pooler')) {
+    throw new Error('Owner Admin migrations require the configured direct Neon PostgreSQL endpoint, not Render PostgreSQL or a pooler.')
+  }
+  return parsed
+}
+
 // Migration files may be run independently, but this orchestrator owns the one
 // transaction spanning the complete ordered migration set. Strip only an
 // optional outer BEGIN/COMMIT envelope so a file cannot commit that transaction.
@@ -161,6 +174,7 @@ async function main() {
   assertOwnerAdminMigrationSafety(process.env)
   const connection = process.env.OWNER_ADMIN_DATABASE_URL || process.env.SPONSOR_DATABASE_URL || process.env.DATABASE_URL
   if (!connection) throw new Error('Set OWNER_ADMIN_DATABASE_URL, SPONSOR_DATABASE_URL, or DATABASE_URL to the direct PostgreSQL URL. Values are never printed.')
+  const parsedConnection = assertOwnerAdminNeonDirectDatabaseUrl(connection)
   try {
     assertOwnerAdminDatabaseIdentity(connection, process.env.OWNER_ADMIN_EXPECTED_DATABASE_IDENTITY_SHA256)
   } catch (error) {
@@ -168,9 +182,6 @@ async function main() {
     if (error?.message === 'owner-admin-database-identity-mismatch') throw new Error('Owner Admin migration target database identity does not match the pinned production target; no migration was applied.')
     throw error
   }
-  let host = ''
-  try { host = new URL(connection).hostname } catch { throw new Error('The direct PostgreSQL URL is invalid.') }
-  if (host.includes('-pooler.')) throw new Error('Owner Admin migrations require a direct PostgreSQL endpoint, not a transaction pooler.')
   const names = (await readdir(migrationsDir)).filter(name => /^\d{8}_[a-z0-9_-]+\.sql$/.test(name)).sort()
   if (!names.length) throw new Error('No Owner Admin migrations were found.')
   const migrations = await Promise.all(names.map(async name => ({ version: name, sql: await readFile(join(migrationsDir, name), 'utf8') })))
