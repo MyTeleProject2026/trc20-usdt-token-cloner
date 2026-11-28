@@ -242,7 +242,7 @@ test('mobile navigation grid fits the five Owner destinations plus More and the 
   const mobile = await read('../src/MobileNavBar.jsx')
   const css = await read('../src/exchange-experience.css')
   assert.ok(mobile.includes("const OWNER_PRIMARY = ['home', 'deploy', 'monitor', 'portfolio', 'profile']"))
-  assert.ok(mobile.includes("const SPONSOR_PRIMARY = ['sponsor', 'sponsor-resources', 'sponsor-activity']"))
+  assert.ok(mobile.includes("const SPONSOR_PRIMARY = ['sponsor', 'sponsor-resources', 'sponsor-automation', 'sponsor-assets']"))
   assert.match(css, /\.trax-mobile-nav:not\(\.trax-mobile-nav-sponsor\)\s*\{\s*grid-template-columns:repeat\(6,minmax\(0,1fr\)\)/)
   assert.match(css, /\.trax-mobile-nav\.trax-mobile-nav-sponsor\s*\{\s*grid-template-columns:repeat\(4,minmax\(0,1fr\)\)/)
   assert.ok(mobile.includes('aria-expanded={moreOpen}') && mobile.includes('secondaryGroups.map'))
