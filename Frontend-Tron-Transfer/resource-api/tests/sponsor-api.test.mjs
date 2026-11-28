@@ -287,7 +287,7 @@ test('wallet authentication prioritizes the explicitly pinned Owner Admin databa
   }), ownerAdmin)
   assert.equal(walletAuthDatabaseConnectionString({
     DATABASE_URL: unrelatedRuntime,
-  }), unrelatedRuntime)
+  }), null, 'Render PostgreSQL must never become an Owner Admin wallet-auth fallback')
   assert.equal(walletAuthDatabaseConnectionString({}), null)
 })
 

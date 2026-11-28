@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { pauseSourceLedgerWrites, resolveMigrationRunnerConfig, runMigrationTask } from '../scripts/run-sponsor-ledger-migration.mjs'
 import { normalizePostgresTlsMode } from '../scripts/sponsor-ledger-database-identity.mjs'
 
-const source = 'postgresql://source:secret@dpg-source.singapore-postgres.render.com/sponsor?sslmode=require'
+const source = 'postgresql://source:secret@ep-source.c-9.us-east-2.aws.neon.tech/sponsor?sslmode=require'
 const target = 'postgresql://neon:secret@ep-target.c-9.us-east-2.aws.neon.tech/sponsor?sslmode=require'
 const safeEnv = {
   DATABASE_URL: source,
@@ -25,10 +25,10 @@ test('runner selects existing runtime source and direct Neon target without expo
 test('runner follows Sponsor-specific runtime database precedence', () => {
   const config = resolveMigrationRunnerConfig({
     ...safeEnv,
-    SPONSOR_DATABASE_URL_POOLED: 'postgresql://source:secret@dpg-source.singapore-postgres.render.com/sponsor?sslmode=require',
+    SPONSOR_DATABASE_URL_POOLED: 'postgresql://source:secret@ep-source-pooler.c-9.us-east-2.aws.neon.tech/sponsor?sslmode=require',
     SPONSOR_DATABASE_URL: 'postgresql://ignored:secret@ignored.example/sponsor',
   })
-  assert.equal(config.sourceUrl, 'postgresql://source:secret@dpg-source.singapore-postgres.render.com/sponsor?sslmode=require')
+  assert.equal(config.sourceUrl, 'postgresql://source:secret@ep-source-pooler.c-9.us-east-2.aws.neon.tech/sponsor?sslmode=require')
 })
 
 test('runner refuses unless the durable write pause is explicitly confirmed', () => {
