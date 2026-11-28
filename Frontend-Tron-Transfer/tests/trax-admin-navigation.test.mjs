@@ -17,7 +17,7 @@ test('desktop sidebar and mobile bottom navigation expose all TRӾ admin pages',
   assert.ok(sidebar.includes('Expand sidebar'))
   assert.ok(sidebar.includes('Collapse sidebar'))
   assert.ok(mobile.includes("const OWNER_PRIMARY = ['home', 'deploy', 'monitor', 'portfolio', 'profile']"))
-  assert.ok(mobile.includes("const SPONSOR_PRIMARY = ['sponsor', 'sponsor-resources', 'sponsor-activity']"))
+  assert.ok(mobile.includes("const SPONSOR_PRIMARY = ['sponsor', 'sponsor-resources', 'sponsor-automation', 'sponsor-assets']"))
   assert.ok(mobile.includes('More workspace'))
   assert.ok(mobile.includes('role="dialog"'))
 })
@@ -109,12 +109,12 @@ test('Sponsor workspace exposes independent Overview, Resources, Automation and 
   const mobile = await read('../src/MobileNavBar.jsx')
   const css = await read('../src/sponsor-wallet.css')
   const exchangeCss = await read('../src/exchange-experience.css')
-  for (const id of ['sponsor','sponsor-resources','sponsor-automation','sponsor-activity']) {
+  for (const id of ['sponsor','sponsor-assets','sponsor-resources','sponsor-automation','sponsor-activity']) {
     assert.ok(app.includes("id: '" + id + "'"), 'missing Sponsor workspace route: ' + id)
   }
   assert.ok(app.includes("activePage.startsWith('sponsor')"))
   assert.ok(app.includes('<SponsorWalletManager activePage={activePage}'))
-  for (const id of ['sponsor-overview','sponsor-resources','sponsor-automation','sponsor-activity']) assert.ok(sponsor.includes('id="' + id + '"'))
+  for (const id of ['sponsor-assets','sponsor-resources','sponsor-automation','sponsor-activity']) assert.ok(sponsor.includes('id="' + id + '"'))
   assert.ok(sponsor.includes('sponsor-workspace-context'))
   assert.ok(mobile.includes('Sponsor workspace navigation') && mobile.includes('primary.map') && mobile.includes('secondaryGroups.map'))
   assert.ok(exchangeCss.includes('.sponsor-workspace-context') && css.includes('@media(max-width:720px)'))
@@ -123,7 +123,7 @@ test('Sponsor workspace exposes independent Overview, Resources, Automation and 
 test('Sponsor pages mount only the active section and expose actionable render diagnostics', async () => {
   const sponsor = await read('../src/SponsorWalletManager.jsx')
   const app = await read('../src/App.jsx')
-  for (const [id, route] of [['sponsor-overview','sponsor'],['sponsor-resources','sponsor-resources'],['sponsor-automation','sponsor-automation'],['sponsor-activity','sponsor-activity']]) {
+  for (const [id, route] of [['sponsor-assets','sponsor-assets'],['sponsor-resources','sponsor-resources'],['sponsor-automation','sponsor-automation'],['sponsor-activity','sponsor-activity']]) {
     assert.ok(sponsor.includes(`activePage === "${route}" && <section id="${id}"`), id + ' must mount only when active')
     assert.ok(!new RegExp(`<section id="${id}"[^>]*hidden=`).test(sponsor), id + ' must not stay mounted while hidden')
   }
