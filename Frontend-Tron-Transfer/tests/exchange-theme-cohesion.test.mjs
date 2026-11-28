@@ -26,6 +26,7 @@ test('one final graphite-and-gold theme loads after all legacy frontend styles',
     assert.ok(theme.includes(selector), 'missing final theme coverage: ' + selector)
   }
   assert.ok(theme.includes('@media(max-width:720px)'), 'mobile layout overrides must remain present')
+  assert.ok(theme.includes('grid-template-columns:repeat(5,minmax(0,1fr))!important'), 'Sponsor mobile navigation must fit four primary tabs plus More')
   assert.ok(theme.includes('@media(prefers-reduced-motion:reduce)'), 'reduced motion must remain supported')
 })
 
