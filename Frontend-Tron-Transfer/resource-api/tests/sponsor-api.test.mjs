@@ -289,12 +289,20 @@ test('wallet authentication prioritizes the explicitly pinned Owner Admin databa
     DATABASE_URL: unrelatedRuntime,
   }), null, 'Render PostgreSQL must never become an Owner Admin wallet-auth fallback')
   const sponsorNeon = 'postgres://sponsor:secret@ep-sponsor.ap-southeast-1.aws.neon.tech/tron-transfer'
+  const unrelatedInternal = 'postgres://render_app:secret@dpg-unrelated-a/appdb'
   assert.equal(walletAuthDatabaseConnectionString({
     OWNER_ADMIN_DATABASE_URL: unrelatedRuntime,
     SPONSOR_DATABASE_URL: sponsorNeon,
   }), sponsorNeon, 'a Render Owner Admin URL must not bypass the Neon selector')
   assert.equal(walletAuthDatabaseConnectionString({
+    OWNER_ADMIN_DATABASE_URL: unrelatedInternal,
+    SPONSOR_DATABASE_URL: sponsorNeon,
+  }), sponsorNeon, 'a Render internal hostname must not bypass the Neon selector')
+  assert.equal(walletAuthDatabaseConnectionString({
     OWNER_ADMIN_DATABASE_URL: unrelatedRuntime,
+  }), null)
+  assert.equal(walletAuthDatabaseConnectionString({
+    OWNER_ADMIN_DATABASE_URL: unrelatedInternal,
   }), null)
   assert.equal(walletAuthDatabaseConnectionString({}), null)
 })
@@ -303,6 +311,8 @@ test('Render PostgreSQL is never selected when an existing Neon target is config
   const ownerAdmin = 'postgres://owner_admin:secret@ep-existing.ap-southeast-1.aws.neon.tech/tron-transfer?sslmode=require'
   const sponsorPooled = 'postgres://sponsor:secret@ep-existing-pooler.ap-southeast-1.aws.neon.tech/tron-transfer?sslmode=require'
   const render = 'postgres://render:secret@dpg-example.singapore-postgres.render.com/renderdb'
+  const renderInternal = 'postgres://render:secret@dpg-example-a/sponsor'
+  assert.equal(sponsorDatabaseConnectionString({ DATABASE_URL: renderInternal }), null)
   assert.equal(sponsorDatabaseConnectionString({
     SPONSOR_DATABASE_URL_POOLED: render,
     DATABASE_URL_POOLED: render,

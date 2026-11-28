@@ -91,7 +91,7 @@ const SPONSOR_DATABASE_URL_KEYS = [
 function isRenderPostgresUrl(value) {
   try {
     const hostname = new URL(String(value)).hostname.toLowerCase()
-    return hostname === 'render.com' || hostname.endsWith('.render.com') || hostname.includes('.render.')
+    return hostname === 'render.com' || hostname.endsWith('.render.com') || hostname.includes('.render.') || hostname.startsWith('dpg-')
   } catch {
     // Preserve malformed non-empty values as the selected candidate so the
     // existing URL validation fails closed rather than silently falling back.
