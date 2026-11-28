@@ -480,7 +480,7 @@ async function preflight(tronWeb, transaction, ownerAddress, contractAddress, { 
 }
 
 export function createOwnerOperationApi({
-  env = process.env, send, authenticateManagedSession, database = null,
+  env = process.env, send, authenticateManagedSession, database = null, kmsSigner = null,
   fetchImpl = fetch, tronWebFactory = null,
   prepareTransaction = buildUnsigned, preflightTransaction = preflight,
   verifyContractState = verifyContract,
@@ -780,11 +780,17 @@ export function createOwnerOperationApi({
         }
         const preparedUnsigned = operation.receipt?.unsignedTransaction
         const signedCandidate = input.signedTransaction
-        if (!preparedUnsigned || !signedCandidate || typeof signedCandidate !== 'object' || Array.isArray(signedCandidate)
-          || !Array.isArray(signedCandidate.signature) || signedCandidate.signature.length !== 1
-          || !/^[0-9a-f]{130}$/i.test(String(signedCandidate.signature[0] || ''))
-          || String(signedCandidate.txID || '').toLowerCase() !== String(preparedUnsigned.txID || '').toLowerCase()
-          || String(signedCandidate.raw_data_hex || '').toLowerCase() !== String(preparedUnsigned.raw_data_hex || '').toLowerCase()) {
+        const kmsSigningRequested = env.TRON_KMS_SIGNING_ENABLED === 'true'
+        const kmsSigningAvailable = kmsSigningRequested && typeof kmsSigner?.signPreparedTransaction === 'function'
+        if (kmsSigningRequested && !kmsSigningAvailable) {
+          return reply(res, 503, { success: false, error: 'OWNER_KMS_SIGNER_UNAVAILABLE', retryAllowed: false }, origin)
+        }
+        const clientSignatureValid = signedCandidate && typeof signedCandidate === 'object' && !Array.isArray(signedCandidate)
+          && Array.isArray(signedCandidate.signature) && signedCandidate.signature.length === 1
+          && /^[0-9a-f]{130}$/i.test(String(signedCandidate.signature[0] || ''))
+          && String(signedCandidate.txID || '').toLowerCase() === String(preparedUnsigned?.txID || '').toLowerCase()
+          && String(signedCandidate.raw_data_hex || '').toLowerCase() === String(preparedUnsigned?.raw_data_hex || '').toLowerCase()
+        if (!preparedUnsigned || (!kmsSigningAvailable && !clientSignatureValid)) {
           return reply(res, 409, { success: false, error: 'OWNER_SIGNED_TRANSACTION_MISMATCH', retryAllowed: true }, origin)
         }
         let claimed
@@ -838,7 +844,14 @@ export function createOwnerOperationApi({
             if (migration.rows?.[0]?.checksum !== OWNER_NATIVE_TRX_MIGRATION_SHA256) fail('OWNER_NATIVE_TRX_MIGRATION_NOT_APPLIED', 503)
             verifyOwnerNativeTrxTransferIntent({ tronWeb, transaction: unsigned, ownerAddress, recipientAddress: normalized.args[0], amountSun: normalized.args[1] })
           }
-          const signed = signedCandidate
+          let signed = signedCandidate
+          if (kmsSigningAvailable) {
+            const kmsResult = await kmsSigner.signPreparedTransaction({ role: 'owner', transaction: unsigned })
+            if (kmsResult?.signerAddress !== ownerAddress || !kmsResult?.signedTransaction) {
+              fail('OWNER_KMS_SIGNER_IDENTITY_MISMATCH', 503)
+            }
+            signed = kmsResult.signedTransaction
+          }
           await verifySignedTransaction(tronWeb, signed, ownerAddress)
           if (normalized.operationType === 'usdt-transfer') verifyUsdtTransferIntent({ tronWeb, transaction: signed, ownerAddress, contractAddress: claimed.contract_address, recipientAddress: normalized.args[0], amountBaseUnits: normalized.args[1] })
           if (normalized.operationType === 'trx-transfer') verifyOwnerNativeTrxTransferIntent({ tronWeb, transaction: signed, ownerAddress, recipientAddress: normalized.args[0], amountSun: normalized.args[1] })
