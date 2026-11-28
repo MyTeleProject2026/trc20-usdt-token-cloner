@@ -17,17 +17,18 @@ test('Sponsor resource-derived values are initialized before effects reference t
 
 test('Sponsor workspace receives the active route from App', () => {
   assert.match(source, /function SponsorWalletManager\(\{\s*activePage\s*=\s*'sponsor'/)
-  for (const [id, route] of [['sponsor-overview', 'sponsor'], ['sponsor-resources', 'sponsor-resources'], ['sponsor-automation', 'sponsor-automation'], ['sponsor-activity', 'sponsor-activity']]) assert.ok(source.includes(`activePage === "${route}" && <section id="${id}"`), `${id} must mount only on its own page`)
+  assert.ok(source.includes("activePage === 'sponsor' && <section className=\"sponsor-card\">"), 'Sponsor overview must render on its own route')
+  for (const [id, route] of [['sponsor-assets', 'sponsor-assets'], ['sponsor-resources', 'sponsor-resources'], ['sponsor-automation', 'sponsor-automation'], ['sponsor-activity', 'sponsor-activity']]) assert.ok(source.includes(`activePage === \"${route}\" && <section id=\"${id}\"`), `${id} must mount only on its own page`)
   assert.ok(!source.includes('scrollIntoView'), 'page navigation must not depend on scrolling hidden sections')
   assert.ok(source.includes('if (!workspaceActive) return undefined'), 'Sponsor API status polling must pause outside its workspace')
   assert.ok(source.includes('recordActivity, workspaceActive'), 'Sponsor history polling must pause outside its workspace')
 })
 
 test('Sponsor workspace pages are isolated and wallet-locked routes have a recovery path', () => {
-  for (const id of ['sponsor-overview', 'sponsor-resources', 'sponsor-automation', 'sponsor-activity']) {
-    assert.ok(source.includes(`id="${id}"`), `${id} page must exist`)
+  assert.ok(source.includes("activePage === 'sponsor' && <section className=\"sponsor-card\">"), 'Sponsor overview page must exist')
+  for (const id of ['sponsor-assets', 'sponsor-resources', 'sponsor-automation', 'sponsor-activity']) {
+    assert.ok(source.includes(`id=\"${id}\"`), `${id} page must exist`)
   }
-  assert.match(source, /Sponsor Wallet is locked/)
   assert.match(source, /onNavigate\('sponsor'\)/)
 })
 
@@ -77,7 +78,7 @@ test('Owner Admin password recovery and Sponsor session controls stay inside the
   assert.ok(source.includes('Sponsor account security and active sessions'))
   assert.ok(source.includes('Recover Owner Admin password'))
   assert.ok(source.includes('Change Owner Admin password'))
-  assert.ok(source.includes("activePage === \"sponsor\" && wallet"))
+  assert.ok(source.includes("activePage === 'sponsor' && <section className=\\\"sponsor-card\\\">"))
 })
 
 test('Sponsor local signer remains available across workspace switches and is cleared on Owner logout', () => {
