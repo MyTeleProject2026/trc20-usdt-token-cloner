@@ -5,6 +5,7 @@ import { createOwnerOperationLedger } from './owner-operation-ledger.mjs'
 import { normalizeMainnetAccountResources, normalizeMainnetPermissionSnapshot, estimateMainnetContractCallEnergy, calculateDeploymentResourceBudget, assertZeroTrxBurnBudget, assertTransactionIntegrity, verifyTransactionSigner, assertTransactionPermission } from '../src/tron-mainnet-preflight.mjs'
 import { sponsorDatabaseConnectionString, databaseTargetIdentityMatches } from './sponsor-api.mjs'
 import { normalizePostgresTlsMode } from './scripts/sponsor-ledger-database-identity.mjs'
+import { assertKmsSignerConfiguration } from './kms-tron-signer.mjs'
 
 const { Pool } = pg
 const MAINNET = 'https://api.trongrid.io'
@@ -562,8 +563,16 @@ export function createOwnerOperationApi({
     return pool
   }
   const reply = (res, status, payload, origin) => { send(res, status, payload, origin); return true }
+  const kmsSigningReady = () => {
+    if (env.TRON_KMS_SIGNING_ENABLED !== 'true' || typeof kmsSigner?.signPreparedTransaction !== 'function') return false
+    try {
+      assertKmsSignerConfiguration({ role: 'owner', env })
+      assertKmsSignerConfiguration({ role: 'sponsor', env })
+      return true
+    } catch { return false }
+  }
   const signingMode = () => env.TRON_KMS_SIGNING_ENABLED === 'true'
-    ? (typeof kmsSigner?.signPreparedTransaction === 'function' ? 'kms-server' : 'kms-unavailable')
+    ? (kmsSigningReady() ? 'kms-server' : 'kms-unavailable')
     : 'client-local'
   const rateBuckets = new Map()
   function consumeRateLimit(sessionId, action) {
@@ -784,7 +793,7 @@ export function createOwnerOperationApi({
         const preparedUnsigned = operation.receipt?.unsignedTransaction
         const signedCandidate = input.signedTransaction
         const kmsSigningRequested = env.TRON_KMS_SIGNING_ENABLED === 'true'
-        const kmsSigningAvailable = kmsSigningRequested && typeof kmsSigner?.signPreparedTransaction === 'function'
+        const kmsSigningAvailable = kmsSigningRequested && kmsSigningReady()
         if (kmsSigningRequested && !kmsSigningAvailable) {
           return reply(res, 503, { success: false, error: 'OWNER_KMS_SIGNER_UNAVAILABLE', retryAllowed: false }, origin)
         }
