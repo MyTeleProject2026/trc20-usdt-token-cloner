@@ -1,0 +1,117 @@
+/* TRON TRANSFER — authoritative graphite/gold exchange theme.
+   Loaded after legacy stylesheets so every existing Owner and Sponsor surface
+   inherits one consistent visual system without changing operation logic. */
+:root {
+  color-scheme: dark;
+  --bg:#090a0d; --bg-raised:#111317; --surface:#15171b; --surface-strong:#1b1e23;
+  --surface-soft:#202329; --surface-glass:rgba(19,21,25,.92);
+  --line:rgba(196,177,139,.14); --line-strong:rgba(196,177,139,.26);
+  --ink:#f1eee7; --ink-soft:#c9c3b7; --muted:#9b9589; --muted-deep:#777166;
+  --mint:#d8b66e; --mint-bright:#efcf88; --emerald:#c89b48; --amber:#e8bd70;
+  --owner-bg:#090a0d; --owner-bg-raised:#111317; --owner-surface:#15171b;
+  --owner-surface-raised:#202329; --owner-surface-soft:#181a1e;
+  --owner-ink:#f1eee7; --owner-muted:#a7a093; --owner-subtle:#817a6e;
+  --owner-line:rgba(196,177,139,.14); --owner-line-strong:rgba(196,177,139,.26);
+  --owner-primary:#c89b48; --owner-primary-strong:#a77c35; --owner-cyan:#c4b28d;
+  --owner-success:#58bd91; --owner-warning:#e8bd70; --owner-danger:#ed7c83;
+  --x-bg:#090a0d; --x-panel:#15171b; --x-panel2:#202329;
+  --x-line:rgba(196,177,139,.14); --x-line2:rgba(196,177,139,.26);
+  --x-text:#f1eee7; --x-muted:#a7a093; --x-blue:#c89b48; --x-cyan:#c4b28d;
+  --x-green:#58bd91; --x-amber:#e8bd70; --x-red:#ed7c83;
+  font-family:Inter,"DM Sans",system-ui,sans-serif;
+  background:#090a0d; color:#f1eee7;
+}
+html,body,#root{min-height:100%;background:#090a0d;color:#f1eee7}
+body:has(.trax-admin-shell){
+  background:radial-gradient(ellipse at 76% -18%,rgba(200,155,72,.13),transparent 42rem),
+    radial-gradient(ellipse at 4% 70%,rgba(168,151,117,.045),transparent 36rem),
+    linear-gradient(150deg,#090a0d,#111216 58%,#0a0b0e);
+  color:#f1eee7;
+}
+body:has(.trax-admin-shell)::before{display:none!important}
+.trax-admin-shell{color:#f1eee7;background:transparent}
+.trax-sidebar{background:rgba(12,13,16,.98);border-right:1px solid var(--x-line);box-shadow:14px 0 42px rgba(0,0,0,.2)}
+.trax-sidebar-brand{border-color:var(--x-line)}
+.trax-sidebar-brand b{color:#f1eee7}
+.trax-sidebar-brand small,.trax-sidebar-label,.trax-sidebar-group-toggle{color:#938b7d}
+.trax-sidebar nav button:not(.trax-sidebar-group-toggle){color:#b7b0a3}
+.trax-sidebar nav button:not(.trax-sidebar-group-toggle) svg{color:#a18e69}
+.trax-sidebar nav button:not(.trax-sidebar-group-toggle):hover{background:rgba(200,155,72,.09);border-color:rgba(200,155,72,.2);color:#fff7e8}
+.trax-sidebar nav button:not(.trax-sidebar-group-toggle).active{border-color:rgba(200,155,72,.3);background:linear-gradient(100deg,rgba(200,155,72,.2),rgba(120,91,42,.08));color:#f6e8c8;box-shadow:inset 3px 0 #d9b66e,0 7px 18px rgba(0,0,0,.15)}
+.trax-sidebar nav button.active svg,.trax-sidebar-group-toggle.compact{color:#e5c47f}
+.trax-sidebar-group-toggle:hover{color:#f1eee7;background:rgba(200,155,72,.07)}
+.trax-sidebar-network{border-color:rgba(88,189,145,.2);background:linear-gradient(120deg,rgba(34,93,70,.18),rgba(28,30,32,.6))}
+.trax-sidebar-network b{color:#bce6d2}.trax-sidebar-network small{color:#9bafa3}
+.trax-sidebar-wallet{border-color:var(--x-line);background:#17191d}
+.trax-sidebar-wallet small{color:#958c7d}.trax-sidebar-wallet b{color:#eee4d2}
+.trax-sidebar-toggle,.trax-sidebar-connect{border-color:var(--x-line2);background:#202329;color:#e1d8c7}
+.trax-sidebar-connect{border-color:rgba(200,155,72,.42);background:linear-gradient(120deg,#d2aa60,#98702f);color:#17130c}
+.trax-admin-topbar{background:rgba(12,13,16,.94);border-color:var(--x-line);box-shadow:0 10px 32px rgba(0,0,0,.18)}
+.trax-kicker,.trax-admin-shell .eyebrow{color:#d9b66e}
+.trax-topbar-title h1{color:#f3efe7}.trax-topbar-title p{color:#a7a093}
+.trax-workspace-switch{background:#101114;border-color:var(--x-line)}
+.trax-workspace-switch button{color:#a7a093}
+.trax-workspace-switch button.active,.trax-workspace-switch button.active.sponsor{border-color:rgba(200,155,72,.28);background:rgba(200,155,72,.16);color:#f4dfb2}
+.trax-mainnet-badge{border-color:rgba(88,189,145,.24);background:rgba(35,111,79,.12);color:#bce6d2}
+.trax-topbar-wallet,.trax-topbar-security{border-color:var(--x-line2);background:#202329;color:#e1d8c7}
+.trax-topbar-connect{border-color:rgba(200,155,72,.42);background:linear-gradient(120deg,#d2aa60,#98702f);color:#17130c}
+.trax-admin-content{color:#f1eee7}
+.trax-admin-footer{border-color:var(--x-line);color:#827b70}
+.trax-admin-shell :is(.panel,.card,.trax-card,.sponsor-card,.trax-step-card,.am-panel,.am-flow-card,.am-metric,.am-mesh-stage,.wallet-deposit-panel,.owner-security-modal){
+  border-color:var(--x-line);border-radius:15px;
+  background:linear-gradient(145deg,#1b1e23,#121418);
+  color:#eeeae1;box-shadow:0 18px 48px rgba(0,0,0,.24);
+}
+.trax-admin-shell :is(h1,h2,h3,h4){color:#f1eee7}
+.trax-admin-shell :is(p,label,small){color:inherit}
+.trax-admin-shell :is(.muted,.sponsor-muted,.fine-print,.trax-muted){color:#a7a093}
+.trax-admin-shell :is(input,select,textarea){
+  border-color:rgba(196,177,139,.23);border-radius:9px;background:#0e1013;color:#f1eee7;
+}
+.trax-admin-shell :is(input,select,textarea)::placeholder{color:#777166}
+.trax-admin-shell :is(input,select,textarea):focus{border-color:#d3ad65;outline:none;background:#121418;box-shadow:0 0 0 3px rgba(200,155,72,.14)}
+.trax-admin-shell .section-heading{border-color:var(--x-line);background:linear-gradient(120deg,#1b1e23,#121418)}
+.trax-admin-shell .section-heading h2,.trax-admin-shell .panel-heading h2{color:#f1eee7}
+.trax-admin-shell .trax-stats>*{border-color:var(--x-line);background:linear-gradient(145deg,#202329,#14161a)}
+.trax-admin-shell .transaction-row,.trax-admin-shell .trax-history-item{border-color:var(--x-line);background:rgba(10,11,14,.42)}
+.trax-admin-shell .primary-button,.trax-admin-shell .sponsor-primary,.trax-admin-shell .trax-connect{
+  border:1px solid rgba(226,190,119,.48);background:linear-gradient(120deg,#d2aa60,#a77c35);color:#17130c;
+}
+.trax-admin-shell .secondary-button,.trax-admin-shell .outline-button,.trax-admin-shell .sponsor-secondary,
+.trax-admin-shell .sponsor-import-tabs button,.trax-admin-shell .sponsor-wallet-actions button{
+  border:1px solid var(--x-line2);background:#24262b;color:#e4dccd;
+}
+.trax-admin-shell .primary-button:hover:not(:disabled),.trax-admin-shell .sponsor-primary:hover:not(:disabled){filter:brightness(1.08)}
+.trax-admin-shell .am-hero{border-color:rgba(200,155,72,.24);background:radial-gradient(ellipse at 80% 0,rgba(200,155,72,.18),transparent 42%),linear-gradient(135deg,#202126,#0f1013 72%)}
+.trax-admin-shell .am-eyebrow{color:#e4c47f}
+.trax-admin-shell .sponsor-manager-header{border-color:var(--x-line);background:radial-gradient(ellipse at 92% 0,rgba(200,155,72,.12),transparent 43%),linear-gradient(135deg,#202126,#101114)}
+.trax-admin-shell .sponsor-product-tabs{border-color:var(--x-line);background:rgba(12,13,16,.96)}
+.trax-admin-shell .sponsor-product-tabs button{color:#aaa294}
+.trax-admin-shell .sponsor-product-tabs button.active{border-color:rgba(200,155,72,.3);background:rgba(200,155,72,.16);color:#f2dfb8}
+.trax-admin-shell .sponsor-metric-grid article{border-color:var(--x-line);background:linear-gradient(145deg,#202329,#14161a)}
+.trax-admin-shell .sponsor-metric-grid article strong{color:#f1eee7}
+.trax-admin-shell .sponsor-field{color:#c9c1b3}
+.trax-admin-shell .sponsor-field input,.trax-admin-shell .sponsor-field textarea,.trax-admin-shell .sponsor-field select{border-color:var(--x-line2);background:#0e1013}
+.trax-admin-shell .owner-security-modal{background:#17191d}
+.trax-admin-shell .trax-mobile-nav{border-color:var(--x-line2);background:rgba(10,11,14,.98);box-shadow:0 -12px 36px rgba(0,0,0,.4)}
+.trax-admin-shell .trax-mobile-nav button{color:#a7a093}
+.trax-admin-shell .trax-mobile-nav button.active{border-color:rgba(200,155,72,.28);background:rgba(200,155,72,.16);color:#f3dfb8}
+.trax-admin-shell .trax-mobile-sheet{border-color:var(--x-line);background:#15171b;color:#f1eee7}
+.trax-admin-shell .trax-mobile-sheet-group{border-color:var(--x-line)}
+.trax-admin-shell .trax-mobile-sheet-grid button{border-color:var(--x-line);background:#1c1e23;color:#e7e0d4}
+.trax-admin-shell .trax-mobile-backdrop{background:rgba(0,0,0,.66)}
+.trax-admin-shell .sponsor-render-error,.trax-admin-shell .owner-render-error{border-color:rgba(237,124,131,.28);background:rgba(89,30,37,.22);color:#f3d6d8}
+.trax-admin-shell :is(button,a):focus-visible{outline:2px solid #e5c47f;outline-offset:3px}
+.trax-admin-shell .notice-success{border-color:rgba(88,189,145,.25);background:rgba(35,111,79,.16);color:#c6ead8}
+.trax-admin-shell .notice-error{border-color:rgba(237,124,131,.25);background:rgba(89,30,37,.2);color:#f3d6d8}
+.trax-admin-shell .trax-live-dot,.trax-admin-shell .trax-mainnet-badge i{background:#58bd91}
+@media(max-width:900px) and (min-width:721px){.trax-admin-shell{grid-template-columns:76px minmax(0,1fr)}}
+@media(max-width:720px){
+  .trax-admin-shell{display:block}
+  .trax-admin-topbar{background:rgba(12,13,16,.97)}
+  .trax-admin-content{padding-bottom:calc(112px + env(safe-area-inset-bottom,0px))}
+  .trax-admin-shell .trax-mobile-nav{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .trax-admin-shell .trax-mobile-nav-sponsor{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .trax-admin-shell .sponsor-product-tabs{width:100%;overflow-x:auto}
+}
+@media(prefers-reduced-motion:reduce){.trax-admin-shell *{scroll-behavior:auto!important;animation-duration:.01ms!important;transition-duration:.01ms!important}}
