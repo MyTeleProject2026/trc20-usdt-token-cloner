@@ -562,3 +562,51 @@ Remaining completion gates:
 6. Keep Mainnet writes behind existing preflight, durable-ledger and explicit transaction confirmation gates. No transaction was signed or broadcast during this continuation.
 
 Continue directly on this same branch and the same two Render services. Do not create a branch or PR. Do not request wallet private keys, seed phrases, passwords or cloud credentials in chat.
+
+
+## 2026-11-29 continuation — deployment repair and current acceptance state
+
+Latest direct production-branch revision:
+- Commit: `33fdf50ea15bbdc762890c340be600f450476127`
+- Branch: `ui/modern-crypto-dashboard-theme`
+- Both existing Render services use this same repository and branch.
+
+### Build failure traced and repaired
+
+The frontend deployment for `f5415c7d3dfe7607ba40e01a8c0e17a300ea5470` failed because regression tests still asserted the old Sponsor navigation/page identifiers. The current application source exposes Sponsor Home, Assets, Stake 2.0, Provide, and Activity, with four mobile primary destinations (Home, Stake 2.0, Provide, Assets) plus More. The stale test fixtures expected a three-tab Sponsor navigation and an obsolete `sponsor-overview` section ID.
+
+Updated:
+- `Frontend-Tron-Transfer/tests/sponsor-workspace-runtime.test.mjs`
+- `Frontend-Tron-Transfer/tests/aetheria-mcp-mesh.test.mjs`
+- `Frontend-Tron-Transfer/tests/trax-admin-navigation.test.mjs`
+
+The updated route assertions now match the current route-conditioned Sponsor sections. The navigation fixtures assert the four current Sponsor primary destinations.
+
+### Latest verification
+
+- Frontend Render deployment: `live` on `33fdf50`.
+- Resource API Render deployment: `live` on `33fdf50`.
+- Frontend suite: 218 passed, 0 failed, 0 cancelled.
+- Resource API suite: 300 passed, 0 failed, 1 skipped.
+- Resource API `node --check` validation: build successful.
+- No production Neon records or schema were changed.
+- No Mainnet transaction was signed or broadcast.
+
+### KMS status correction
+
+The branch contains `resource-api/kms-tron-signer.mjs` and the AWS KMS SDK dependency. The adapter performs role-specific key configuration checks, public-key-to-TRON-address verification, DER ECDSA parsing, low-S normalization, recoverable-signature construction, and exact unsigned transaction ID/raw-data binding.
+
+However, this adapter is not integrated into the active Owner/Sponsor transaction APIs: `server.js` has no KMS signer wiring, Owner operation API still requires a locally signed transaction, Sponsor engine still uses the local Sponsor signer, and `managed-wallet-identities.mjs` still reports `encrypted-local-owner-vault` / `encrypted-local-sponsor-vault`. No AWS KMS key ARNs or workload identity have been configured and `TRON_KMS_SIGNING_ENABLED` has not been enabled. Do not describe managed signing as implemented or production accepted.
+
+### Remaining acceptance gates — still open
+
+1. Sponsor temporal-dead-zone `ln` runtime error: exact source-level cause remains unproven. The user currently reports Sponsor pages are working. No authenticated browser stack/component trace has been provided, so do not invent a root cause.
+2. Full route/component/action audit: static route and regression coverage is improved, but authenticated browser interaction coverage across every Owner/Sponsor action remains incomplete.
+3. Full exchange-style UI: the final graphite/gold cascade and dedicated Sponsor routes are deployed, but page-by-page visual acceptance and remaining operation/detail layout refinement remain open.
+4. Guided write flows: Owner native TRX/official USDT withdrawals have dedicated stages and receipt views; Sponsor writes have explicit in-app approval stages and receipts. Audit every other supported write operation individually; do not add unsupported memo fields or fake exchange features.
+5. Desktop/mobile acceptance: automated tests/builds pass, but manual authenticated desktop and mobile browser acceptance has not been completed in this continuation.
+6. Managed signing and production acceptance: KMS adapter exists but is not wired into the live operation paths; AWS identity, two imported existing keys, public-address equivalence, cryptographic known-answer acceptance, security review, and controlled cutover remain outstanding.
+
+### Safety
+
+No wallet identities or private key material were changed. No production database migration, TRON Mainnet signing, broadcast, deployment, stake, delegation, or withdrawal was initiated. Continue directly on the same production branch and existing two Render services. Never request wallet secrets or cloud credentials in chat.
