@@ -1125,15 +1125,21 @@ This request is sent to the authenticated TRON Transfer Resource API. The Resour
       if (!Number.isSafeInteger(expiration) || expiration <= Date.now() + 5_000) {
         throw new Error('Prepared Sponsor transaction is too close to expiration. Refresh resources and prepare a new operation.')
       }
+      const latestSponsorStatus = await sponsorApiRequest('/api/sponsor/status')
+      setSponsorApiStatus(latestSponsorStatus)
+      const serverKmsSigning = latestSponsorStatus?.signingMode === 'kms-server' && latestSponsorStatus?.kmsSigningReady === true
+      if (latestSponsorStatus?.signingMode === 'kms-unavailable' || (latestSponsorStatus?.kmsSigningEnabled === true && !serverKmsSigning)) {
+        throw new Error('Server-side KMS signing is enabled but its separate Owner/Sponsor key configuration is not ready. No signature or broadcast was attempted.')
+      }
       const approvedLocalSigning = await requestSponsorConfirmation({
         title: 'Review exact unsigned Mainnet transaction',
-        confirmLabel: 'Approve local Sponsor signing',
-        message: 'Review the exact unsigned Mainnet transaction before local signing.\\n\\nOperation: ' + action
+        confirmLabel: serverKmsSigning ? 'Approve server-side Sponsor KMS signing' : 'Approve local Sponsor signing',
+        message: 'Review the exact unsigned Mainnet transaction before ' + (serverKmsSigning ? 'server-side KMS signing' : 'local signing') + '.\\n\\nOperation: ' + action
           + '\\nSponsor: ' + wallet.address + '\\nRecipient: ' + recipientAddress + '\\nTransaction ID: ' + unsignedTransaction.txID
           + '\\nEstimated Bandwidth fee: ' + formatSunAsTrx(requiredBandwidthFeeSun) + ' TRX'
           + '\\nProtected liquid reserve: ' + formatSunAsTrx(feeReserveSun) + ' TRX'
           + '\\nExpires: ' + new Date(expiration).toLocaleString()
-          + '\\n\\nThe fee estimate uses the current Mainnet Bandwidth price and transaction size. The API rechecks live balance, reserve and fee before its single broadcast attempt. Only the imported local Sponsor Wallet signs this transaction.',
+          + '\\n\\nThe fee estimate uses the current Mainnet Bandwidth price and transaction size. The API rechecks live balance, reserve and fee before its single broadcast attempt. ' + (serverKmsSigning ? 'The Resource API uses the separately provisioned Sponsor KMS key and verifies its public-key address before signing.' : 'Only the imported local Sponsor Wallet signs this transaction.')',
       })
       if (!approvedLocalSigning) {
         try {
@@ -1147,31 +1153,33 @@ This request is sent to the authenticated TRON Transfer Resource API. The Resour
         }
         throw new Error('Sponsor signing cancelled. No signature or broadcast was attempted.')
       }
-      let signedTransaction
-      try {
-        signedTransaction = await signSponsorTransaction(wallet, unsignedTransaction)
-        if (!signedTransaction || signedTransaction.txID !== unsignedTransaction.txID
-          || signedTransaction.raw_data_hex !== unsignedTransaction.raw_data_hex
-          || JSON.stringify(signedTransaction.raw_data) !== JSON.stringify(unsignedTransaction.raw_data)
-          || !Array.isArray(signedTransaction.signature) || signedTransaction.signature.length !== 1
-          || !/^[0-9a-f]{130}$/i.test(signedTransaction.signature[0])) {
-          throw new Error('Local Sponsor signer changed the prepared transaction or returned an invalid signature. Nothing was submitted.')
-        }
-      } catch (error) {
+      let signedTransaction = null
+      if (!serverKmsSigning) {
         try {
-          await sponsorApiRequest('/api/sponsor/operations/cancel', {
-            method: 'POST', csrfToken: authCsrfToken, body: { operationReference: idempotencyKey },
-          })
-          recordActivity({ ...preparedActivity, status: 'cancelled-before-signing' })
-          setLastOperationReference('')
-        } catch {
-          notify('warning', 'Unsigned Sponsor reservation remains open', 'The cancellation request could not reach the Resource API. Reconcile this operation after reconnecting; it will expire automatically.')
+          signedTransaction = await signSponsorTransaction(wallet, unsignedTransaction)
+          if (!signedTransaction || signedTransaction.txID !== unsignedTransaction.txID
+            || signedTransaction.raw_data_hex !== unsignedTransaction.raw_data_hex
+            || JSON.stringify(signedTransaction.raw_data) !== JSON.stringify(unsignedTransaction.raw_data)
+            || !Array.isArray(signedTransaction.signature) || signedTransaction.signature.length !== 1
+            || !/^[0-9a-f]{130}$/i.test(signedTransaction.signature[0])) {
+            throw new Error('Local Sponsor signer changed the prepared transaction or returned an invalid signature. Nothing was submitted.')
+          }
+        } catch (error) {
+          try {
+            await sponsorApiRequest('/api/sponsor/operations/cancel', {
+              method: 'POST', csrfToken: authCsrfToken, body: { operationReference: idempotencyKey },
+            })
+            recordActivity({ ...preparedActivity, status: 'cancelled-before-signing' })
+            setLastOperationReference('')
+          } catch {
+            notify('warning', 'Unsigned Sponsor reservation remains open', 'The cancellation request could not reach the Resource API. Reconcile this operation after reconnecting; it will expire automatically.')
+          }
+          throw error
         }
-        throw error
       }
       const result = await sponsorApiRequest('/api/sponsor/operations/submit', {
         method: 'POST', csrfToken: authCsrfToken,
-        body: { operationReference: idempotencyKey, signedTransaction },
+        body: { operationReference: idempotencyKey, ...(signedTransaction ? { signedTransaction } : {}) },
       })
       const transactionId = typeof result.transactionId === 'string' ? result.transactionId : ''
       if (transactionId) {
