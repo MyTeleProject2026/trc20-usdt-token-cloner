@@ -103,12 +103,16 @@ export function assertKmsSignerConfiguration({ role, env = process.env, enabled 
   const sponsorKeyArn = String(env.SPONSOR_KMS_KEY_ARN || '').trim()
   if (!ownerKeyArn || !sponsorKeyArn) fail('KMS_BOTH_ROLE_KEYS_REQUIRED', 503)
   if (ownerKeyArn === sponsorKeyArn) fail('KMS_ROLE_KEYS_MUST_BE_DISTINCT', 503)
+  const ownerKeyRegion = ownerKeyArn.match(/^arn:aws:kms:([a-z0-9-]+):\\d{12}:key\\/[0-9a-f-]{36}$/i)?.[1]
+  const sponsorKeyRegion = sponsorKeyArn.match(/^arn:aws:kms:([a-z0-9-]+):\\d{12}:key\\/[0-9a-f-]{36}$/i)?.[1]
+  if (!ownerKeyRegion || !sponsorKeyRegion) fail('KMS_SIGNING_KEY_NOT_CONFIGURED', 503)
+  if (ownerKeyRegion !== sponsorKeyRegion) fail('KMS_ROLE_KEYS_MUST_SHARE_REGION', 503)
   if (!/^T[1-9A-HJ-NP-Za-km-z]{33}$/.test(ownerAddress) || !/^T[1-9A-HJ-NP-Za-km-z]{33}$/.test(sponsorAddress)) {
     fail('KMS_BOTH_WALLET_IDENTITIES_REQUIRED', 503)
   }
   if (ownerAddress === sponsorAddress) fail('KMS_OWNER_SPONSOR_IDENTITIES_NOT_DISTINCT', 503)
   if (!keyArn || !/^arn:aws:kms:[a-z0-9-]+:\d{12}:key\/[0-9a-f-]{36}$/i.test(keyArn)) fail('KMS_SIGNING_KEY_NOT_CONFIGURED', 503)
-  return Object.freeze({ role, keyArn, expectedAddress })
+  return Object.freeze({ role, keyArn, expectedAddress, region: ownerKeyRegion })
 }
 
 export async function createKmsTronSigner({
@@ -119,19 +123,19 @@ export async function createKmsTronSigner({
 } = {}) {
   if (!tronWeb?.address?.fromHex) throw new TypeError('A Mainnet TronWeb address adapter is required')
   let client = kmsClient
-  async function getClient() {
+  async function getClient(region) {
     if (client) return client
     if (typeof kmsClientFactory === 'function') client = await kmsClientFactory()
     else {
       const sdk = await import('@aws-sdk/client-kms')
-      client = new sdk.KMSClient({ region: env.AWS_REGION || env.AWS_DEFAULT_REGION })
+      client = new sdk.KMSClient({ region: env.AWS_REGION || env.AWS_DEFAULT_REGION || region })
     }
     return client
   }
-  async function send(commandName, input) {
+  async function send(commandName, input, region) {
     const sdk = await import('@aws-sdk/client-kms')
     const command = commandName === 'GetPublicKey' ? new sdk.GetPublicKeyCommand(input) : new sdk.SignCommand(input)
-    return (await getClient()).send(command)
+    return (await getClient(region)).send(command)
   }
   const publicKeys = new Map()
   async function verifyKey(role, config) {
@@ -140,7 +144,7 @@ export async function createKmsTronSigner({
       if (cachedAddress !== config.expectedAddress) fail('KMS_KEY_REUSED_ACROSS_WALLET_ROLES', 503)
       return cachedAddress
     }
-    const result = await send('GetPublicKey', { KeyId: config.keyArn })
+    const result = await send('GetPublicKey', { KeyId: config.keyArn }, config.region)
     if (result.KeySpec !== 'ECC_SECG_P256K1' || result.KeyUsage !== 'SIGN_VERIFY'
       || !Array.isArray(result.SigningAlgorithms) || !result.SigningAlgorithms.includes('ECDSA_SHA_256')) {
       fail('KMS_KEY_SPEC_OR_USAGE_INVALID', 503)
@@ -165,7 +169,7 @@ export async function createKmsTronSigner({
       Message: getBytes('0x' + computedTxId),
       MessageType: 'DIGEST',
       SigningAlgorithm: 'ECDSA_SHA_256',
-    })
+    }, config.region)
     if (result.KeyId && result.KeyId !== config.keyArn) fail('KMS_SIGNING_KEY_ID_MISMATCH', 502)
     if (!result.Signature) fail('KMS_SIGNATURE_MISSING', 502)
     const { r, s } = parseKmsEcdsaDerSignature(result.Signature)
