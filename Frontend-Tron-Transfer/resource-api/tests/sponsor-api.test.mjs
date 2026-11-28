@@ -22,7 +22,7 @@ function request(method, path, body, token, ownerSessionFixture, client = {}) {
 function response() {
   return { status: 0, payload: null }
 }
-function setup({ database = null, engine = null, ownerSessionFixture = OWNER_SESSION_FIXTURE, databaseUrl = '', expectedDatabaseIdentitySha256 = '', migrationChecksum = SPONSOR_LEDGER_MIGRATION_SHA256, recipientMigrationChecksum = 'b03b9abd49bc255158ed9ea61baa51690dea66f2d66374ac97c8fe5373443239', authenticateManagedSession = null, authenticateOwnerAdminSession = async req => req.headers?.['x-test-owner-admin-session'] === 'valid' ? { address: OWNER } : null } = {}) {
+function setup({ database = null, engine = null, kmsSigner = null, ownerSessionFixture = OWNER_SESSION_FIXTURE, databaseUrl = '', expectedDatabaseIdentitySha256 = '', migrationChecksum = SPONSOR_LEDGER_MIGRATION_SHA256, recipientMigrationChecksum = 'b03b9abd49bc255158ed9ea61baa51690dea66f2d66374ac97c8fe5373443239', authenticateManagedSession = null, authenticateOwnerAdminSession = async req => req.headers?.['x-test-owner-admin-session'] === 'valid' ? { address: OWNER } : null } = {}) {
   let clock = Date.now()
   const env = {
     SPONSOR_SESSION_SECRET: SECRET,
@@ -57,6 +57,7 @@ function setup({ database = null, engine = null, ownerSessionFixture = OWNER_SES
     getDatabase: () => testDatabase,
     ...(authenticateManagedSession ? { authenticateManagedSession } : {}),
     ...(authenticateOwnerAdminSession ? { authenticateOwnerAdminSession } : {}),
+    ...(kmsSigner ? { kmsSigner } : {}),
     engine: engine || {
       readiness: () => ({
         configured: false,
@@ -1266,6 +1267,102 @@ test('Sponsor local-signing API commits the signed transaction before a single b
   assert.ok(timeline.indexOf('persist-signed') < timeline.indexOf('commit-signed'))
   assert.ok(timeline.indexOf('commit-signed') < timeline.indexOf('broadcast'))
   assert.ok(timeline.indexOf('broadcast') < timeline.indexOf('persist-final'))
+})
+
+
+test('Sponsor submit uses the server KMS signer behind the explicit gate and persists its exact payload before broadcast', async () => {
+  const timeline = []
+  let persistedTransactionId = null
+  let persistedSignedPayload = null
+  let kmsCalls = 0
+  const operationReference = 'sponsor-kms-operation-reference-0001'
+  const transaction = {
+    txID: 'd'.repeat(64), raw_data_hex: '01'.repeat(20),
+    raw_data: { expiration: Date.now() + 60_000, contract: [{ type: 'FreezeBalanceV2Contract', parameter: { value: { owner_address: '41' + '11'.repeat(20), resource: 1, frozen_balance: '1000000' } } }] },
+  }
+  const signedTransaction = { ...transaction, signature: ['c'.repeat(130)] }
+  const database = {
+    async query(sql) {
+      if (sql.includes('to_regclass')) return { rowCount: 1, rows: [{ operations_table: 'tron_transfer_sponsor_operations', control_table: 'tron_transfer_sponsor_control', prepared_transaction_column: true, signed_transaction_column: true, recipient_address_column: true }] }
+      if (sql.includes('SELECT writes_paused')) return { rowCount: 1, rows: [{ writes_paused: false }] }
+      throw new Error('unexpected pool query: ' + sql)
+    },
+    async connect() {
+      let transactionState = 'initial'
+      return {
+        async query(sql, params = []) {
+          if (sql === 'BEGIN') { timeline.push('begin'); return { rowCount: 0, rows: [] } }
+          if (sql === 'COMMIT') { timeline.push(transactionState === 'signed' ? 'commit-signed' : 'commit-final'); return { rowCount: 0, rows: [] } }
+          if (sql === 'ROLLBACK') { timeline.push('rollback'); return { rowCount: 0, rows: [] } }
+          if (sql.includes('SELECT writes_paused') && sql.includes('FOR SHARE')) return { rowCount: 1, rows: [{ writes_paused: false }] }
+          if (sql.includes('INSERT INTO public.tron_transfer_sponsor_operations')) return { rowCount: 1, rows: [{ id: 1 }] }
+          if (sql.includes('SET prepared_transaction=')) { transactionState = 'prepared'; timeline.push('persist-prepared'); return { rowCount: 1, rows: [{ id: 1 }] }
+          if (sql.includes('SELECT operation,resource,amount_sun')) return { rowCount: 1, rows: [{
+            operation: 'stake', resource: 'ENERGY', amount_sun: '1000000', sponsor_address: SPONSOR,
+            owner_address: OWNER, recipient_address: OWNER, status: 'reserved', prepared_transaction: transaction,
+          }] }
+          if (sql.includes("SET status='signed-not-broadcast'")) { persistedTransactionId = params[1]; persistedSignedPayload = JSON.parse(params[2]); transactionState = 'signed'; timeline.push('persist-signed'); return { rowCount: 1, rows: [{ id: 1 }] } }
+          if (sql.includes('SELECT status,transaction_id')) return { rowCount: 1, rows: [{ status: 'signed-not-broadcast', transaction_id: transaction.txID }] }
+          if (sql.includes('SET status=$2,result_code=$3')) { timeline.push('persist-final'); return { rowCount: 1, rows: [{ id: 1 }] } }
+          throw new Error('unexpected client query: ' + sql)
+        },
+        release() { timeline.push('release') },
+      }
+    },
+  }
+  const engine = {
+    readiness: () => ({ configured: true, enabled: true, broadcastAvailable: true, clientSigningAvailable: true, ownerAddress: OWNER, sponsorAddress: SPONSOR, feePolicy: {} }),
+    prepare: async () => ({ success: true, transaction, sponsorAddress: SPONSOR, ownerAddress: OWNER, operation: 'stake', resource: 'ENERGY', amountSun: '1000000', feePolicy: { reserveSun: '2000000', maxBandwidthFeeSun: '0', requiredBandwidthFeeSun: '0' } }),
+    submitSigned: async ({ signedTransaction: received, onSigned }) => {
+      assert.deepEqual(received, signedTransaction)
+      await onSigned(transaction.txID)
+      assert.ok(timeline.indexOf('commit-signed') >= 0)
+      timeline.push('broadcast')
+      return { success: true, status: 'solidified-success', txid: transaction.txID, signed: true, broadcast: true, solidified: true, blockNumber: 457 }
+    },
+    execute: async () => assert.fail('legacy Sponsor server signer must not run'),
+    reconcile: async () => ({ confirmed: false, status: 'not-solidified' }),
+  }
+  const databaseUrl = 'postgres://test_user:test_password@ep-test.ap-southeast-1.aws.neon.tech/sponsor?sslmode=require'
+  const expectedDatabaseIdentitySha256 = sponsorDatabaseConnectionInfo({ DATABASE_URL: databaseUrl }).identityFingerprint
+  const kmsSigner = {
+    async signPreparedTransaction({ role, transaction: prepared }) {
+      kmsCalls += 1
+      assert.equal(role, 'sponsor')
+      assert.equal(prepared.txID, transaction.txID)
+      return { signerAddress: SPONSOR, signedTransaction }
+    },
+  }
+  const { api, env } = setup({ database, databaseUrl, expectedDatabaseIdentitySha256, engine, kmsSigner })
+  env.TRON_KMS_SIGNING_ENABLED = 'true'
+  const token = await authenticated(api)
+  const intent = await call(api, 'POST', '/api/sponsor/intent', {
+    operation: 'stake', resource: 'ENERGY', amountSun: '1000000', idempotencyKey: operationReference,
+  }, token)
+  assert.equal(intent.status, 201)
+  const prepared = await call(api, 'POST', '/api/sponsor/operations/prepare', {
+    intentId: intent.payload.intentId, confirmPhrase: intent.payload.confirmationPhrase,
+  }, token)
+  assert.equal(prepared.status, 201)
+  const submitted = await call(api, 'POST', '/api/sponsor/operations/submit', { operationReference }, token)
+  assert.equal(submitted.status, 200, JSON.stringify(submitted.payload))
+  assert.equal(kmsCalls, 1)
+  assert.equal(persistedTransactionId, transaction.txID)
+  assert.deepEqual(persistedSignedPayload, signedTransaction)
+  assert.ok(timeline.indexOf('persist-signed') < timeline.indexOf('commit-signed'))
+  assert.ok(timeline.indexOf('commit-signed') < timeline.indexOf('broadcast'))
+  assert.ok(timeline.indexOf('broadcast') < timeline.indexOf('persist-final'))
+})
+
+test('Sponsor KMS mode fails closed when the server signer adapter is unavailable', async () => {
+  const { api, env } = setup()
+  env.TRON_KMS_SIGNING_ENABLED = 'true'
+  const token = await authenticated(api)
+  const result = await call(api, 'POST', '/api/sponsor/operations/submit', {
+    operationReference: 'sponsor-kms-unavailable-reference-0001',
+  }, token)
+  assert.equal(result.status, 503)
+  assert.equal(result.payload.error, 'sponsor-kms-signer-unavailable')
 })
 
 test('Sponsor ledger bootstrap refuses a mismatched database identity before issuing any DDL', async () => {
