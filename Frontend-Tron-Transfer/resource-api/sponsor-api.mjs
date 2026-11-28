@@ -4,6 +4,7 @@ import { isIP } from 'node:net'
 import { TronWeb } from 'tronweb'
 import { createSponsorTransactionEngine } from './sponsor-engine.mjs'
 import { normalizePostgresTlsMode } from './scripts/sponsor-ledger-database-identity.mjs'
+import { assertKmsSignerConfiguration } from './kms-tron-signer.mjs'
 
 const { Pool } = pg
 const SESSION_TTL_MS = 15 * 60_000
@@ -417,11 +418,23 @@ export function createSponsorResourceApi({
   }
   const reply = (res, status, value, origin) => { send(res, status, value, origin); return true }
   const localSponsorSigningImplemented = () => typeof engine.prepare === 'function' && typeof engine.submitSigned === 'function'
+  function kmsSigningStatus() {
+    if (env.TRON_KMS_SIGNING_ENABLED !== 'true') return { enabled: false, ready: true, signingMode: 'client-local' }
+    if (typeof kmsSigner?.signPreparedTransaction !== 'function') return { enabled: true, ready: false, signingMode: 'kms-unavailable' }
+    try {
+      assertKmsSignerConfiguration({ role: 'owner', env })
+      assertKmsSignerConfiguration({ role: 'sponsor', env })
+      return { enabled: true, ready: true, signingMode: 'kms-server' }
+    } catch {
+      return { enabled: true, ready: false, signingMode: 'kms-unavailable' }
+    }
+  }
 
   let sponsorStatusCache = { at: 0, value: null }
   let sponsorStatusInFlight = null
   const buildStatusPayload = async () => {
         const readiness = engine.readiness()
+        const kmsStatus = kmsSigningStatus()
         // The engine exposes the client-local signing protocol. This is a code-capability
         // check only; wallet unlock, Mainnet flags, ledger acceptance and pause state
         // remain independent gates.
@@ -538,6 +551,7 @@ export function createSponsorResourceApi({
           { id: 'owner-session-for-guarded-administration', state: adminConfigured ? 'passed' : 'blocked' },
           { id: 'session-authentication-configured', state: sessionSecret(env) ? 'passed' : 'blocked' },
           { id: 'sponsor-local-transaction-signer', state: localSignerReady ? 'passed' : 'blocked' },
+          { id: 'kms-signing-mode-configuration', state: kmsStatus.ready ? 'passed' : 'blocked' },
           { id: 'mainnet-execution-explicitly-disabled', state: readiness.enabled !== true ? 'passed' : 'review-required' },
         ]
         const writesReleaseChecks = [
@@ -554,6 +568,7 @@ export function createSponsorResourceApi({
           { id: 'sponsor-ledger-migration-checksum', state: databaseStatus === 'ready' ? 'passed' : 'blocked' },
           { id: 'backup-and-restore-attestation', state: ledgerDurabilityVerified ? 'passed' : 'blocked' },
           { id: 'sponsor-local-signer', state: localSignerReady && readiness.clientSigningAvailable === true ? 'passed' : 'blocked' },
+          { id: 'kms-signing-mode-configuration', state: kmsStatus.ready ? 'passed' : 'blocked' },
           { id: 'mainnet-transaction-engine', state: readiness.enabled === true && readiness.broadcastAvailable === true ? 'passed' : 'blocked' },
           { id: 'sponsor-session-authentication', state: Boolean(sessionSecret(env)) ? 'passed' : 'blocked' },
           { id: 'writes-currently-paused', state: sponsorWritesPaused ? 'passed' : 'blocked' },
@@ -595,7 +610,10 @@ export function createSponsorResourceApi({
           broadcastAvailable: readiness.broadcastAvailable === true,
           clientSigningAvailable: readiness.clientSigningAvailable === true,
           localSignerReady,
-          transactionExecutionAvailable: localSignerReady && readiness.clientSigningAvailable === true && readiness.enabled === true && readiness.broadcastAvailable === true && ownerWalletEnrolled && sponsorWalletEnrolled && ownerSignerAcceptanceVerified && sponsorSignerAcceptanceVerified && databaseReady && databaseIdentityMatches && !sponsorWritesPaused && Boolean(sessionSecret(env)) && ownerAddressMatches && sponsorIndependent && ledgerDurabilityVerified && env.SPONSOR_WRITES_RELEASE_ENABLED === 'true',
+          kmsSigningEnabled: kmsStatus.enabled,
+          kmsSigningReady: kmsStatus.ready,
+          signingMode: kmsStatus.signingMode,
+          transactionExecutionAvailable: kmsStatus.ready && localSignerReady && readiness.clientSigningAvailable === true && readiness.enabled === true && readiness.broadcastAvailable === true && ownerWalletEnrolled && sponsorWalletEnrolled && ownerSignerAcceptanceVerified && sponsorSignerAcceptanceVerified && databaseReady && databaseIdentityMatches && !sponsorWritesPaused && Boolean(sessionSecret(env)) && ownerAddressMatches && sponsorIndependent && ledgerDurabilityVerified && env.SPONSOR_WRITES_RELEASE_ENABLED === 'true',
           feePolicy: readiness.feePolicy,
           stakingPolicy: readiness.stakingPolicy,
           ownerTopupPolicy: readiness.ownerTopupPolicy,
