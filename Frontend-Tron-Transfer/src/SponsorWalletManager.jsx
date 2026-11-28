@@ -1406,7 +1406,7 @@ This request is sent to the authenticated TRON Transfer Resource API. The Resour
       </div>
       <button type="button" className="sponsor-secondary" disabled={busy} onClick={() => void verifySponsorLocalSigner()}>Run sign-only acceptance</button>
     </section>}
-    <div className="sponsor-workspace-context" aria-live="polite"><span>SPONSOR WORKSPACE</span><b>{({ sponsor: 'Overview', 'sponsor-resources': 'Resources', 'sponsor-automation': 'Automation & limits', 'sponsor-activity': 'Activity & audit' })[activePage] || 'Sponsor operations'}</b><small>TRON Mainnet · Independent Sponsor wallet</small></div>
+    <div className="sponsor-workspace-context" aria-live="polite"><span>SPONSOR WORKSPACE</span><b>{({ sponsor: 'Dashboard Home', 'sponsor-assets': 'Assets', 'sponsor-resources': 'Stake 2.0', 'sponsor-automation': 'Provide resources to Owner', 'sponsor-activity': 'Activity & audit' })[activePage] || 'Sponsor operations'}</b><small>TRON Mainnet · Independent Sponsor wallet</small></div>
 
     {activePage === 'sponsor' && <section className="sponsor-card">
       <div className="sponsor-card-heading"><ShieldCheck/><div><h3>Sponsor Resource API execution readiness</h3><p>Independent local vault, exact-intent verification and durable operation ledger.</p></div></div>
@@ -1441,6 +1441,7 @@ This request is sent to the authenticated TRON Transfer Resource API. The Resour
         
         <div className="sponsor-actions"><button type="button" className="sponsor-secondary" disabled={busy || ownerAdminReady} onClick={() => void loginOwnerAdmin()}>{ownerAdminReady ? 'Owner Admin session active' : 'Verify existing Owner Admin session'}</button></div>
         <p className="sponsor-muted">Sponsor transactions require only the independent Sponsor session and Sponsor CSRF proof. The Owner session is used only for the separately guarded ledger bootstrap and explicit pause/release controls. No static Sponsor Admin token is sent from the browser.</p>
+        {wallet && <div className="sponsor-actions sponsor-home-shortcuts" aria-label="Sponsor workspace shortcuts"><button type="button" className="sponsor-secondary" onClick={() => onNavigate('sponsor-assets')}>Open Assets</button><button type="button" className="sponsor-secondary" onClick={() => onNavigate('sponsor-resources')}>Open Stake 2.0</button><button type="button" className="sponsor-secondary" onClick={() => onNavigate('sponsor-automation')}>Provide resources to Owner</button><button type="button" className="sponsor-secondary" onClick={() => onNavigate('sponsor-activity')}>View Activity</button></div>}
       </section>}
     </section>}
 
@@ -1481,7 +1482,7 @@ This request is sent to the authenticated TRON Transfer Resource API. The Resour
 
     {!wallet && activePage !== 'sponsor' && <section className="sponsor-card sponsor-page-locked"><div className="sponsor-card-heading"><LockKeyhole/><div><h3>Sponsor Wallet is locked</h3><p>Unlock the Sponsor Wallet from Overview to access its live data and existing operations.</p></div></div><button type="button" className="sponsor-primary" onClick={() => onNavigate('sponsor')}>Open Sponsor Overview</button></section>}
     {wallet && <div className="sponsor-dashboard">
-      {activePage === "sponsor" && <section id="sponsor-overview" className="sponsor-card sponsor-wallet-summary">
+      {activePage === "sponsor-assets" && <section id="sponsor-assets" className="sponsor-card sponsor-wallet-summary">
         <div className="sponsor-card-heading"><Wallet/><div><h3>Sponsor Wallet Overview</h3><p>{wallet.address}</p></div></div>
         <div className="sponsor-wallet-actions"><span className="sponsor-status"><i/> Imported local vault · Unlocked</span><button onClick={() => void refresh()} disabled={busy}><RefreshCw size={15}/> Refresh</button><button onClick={() => lockWallet()}><LockKeyhole size={15}/> Lock</button><button onClick={logoutWallet}><LogOut size={15}/> Logout</button><button onClick={beginReplace}>Replace</button></div>
         <div className="sponsor-metric-grid">
@@ -1498,7 +1499,7 @@ This request is sent to the authenticated TRON Transfer Resource API. The Resour
         {lastTx && <p className="sponsor-tx-link">Last transaction: <a href={`https://tronscan.org/#/transaction/${lastTx}`} target="_blank" rel="noreferrer">{lastTx}</a></p>}
       </section>}
 
-      {activePage === "sponsor" && wallet && <section className="sponsor-card sponsor-account-security">
+      {activePage === "sponsor-assets" && wallet && <section className="sponsor-card sponsor-account-security">
         <details>
           <summary><ShieldCheck size={17}/> Sponsor account security and active sessions</summary>
           <form className="sponsor-security-password-form" onSubmit={changeSponsorPassword}>
