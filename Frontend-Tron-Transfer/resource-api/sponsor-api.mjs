@@ -82,17 +82,28 @@ const SPONSOR_DATABASE_URL_KEYS = [
   'SPONSOR_DATABASE_URL',
   'DATABASE_URL_POOLED',
   'DATABASE_URL',
-  // Owner Admin's pinned direct Neon URL is also a valid runtime fallback.
-  // This keeps wallet authentication reachable when the deployment has the
-  // dedicated OWNER_ADMIN_DATABASE_URL configured but no shared DATABASE_URL.
-  // When a pooled/runtime URL is present, it retains precedence and is still
-  // checked against the approved direct-target fingerprint below.
+  // The dedicated Owner Admin Neon URL is the final application fallback.
+  // Render-managed PostgreSQL URLs are deliberately excluded below: this
+  // application is pinned to its existing Neon database, not Render Postgres.
   'OWNER_ADMIN_DATABASE_URL',
 ]
 
+function isRenderPostgresUrl(value) {
+  try {
+    const hostname = new URL(String(value)).hostname.toLowerCase()
+    return hostname === 'render.com' || hostname.endsWith('.render.com') || hostname.includes('.render.')
+  } catch {
+    // Preserve malformed non-empty values as the selected candidate so the
+    // existing URL validation fails closed rather than silently falling back.
+    return false
+  }
+}
+
 export function sponsorDatabaseConnectionInfo(env = process.env) {
   const sourceVariable = SPONSOR_DATABASE_URL_KEYS.find(key =>
-    typeof env[key] === 'string' && env[key].trim().length > 0
+    typeof env[key] === 'string'
+    && env[key].trim().length > 0
+    && !isRenderPostgresUrl(env[key].trim())
   ) || null
   if (!sourceVariable) {
     return { configured: false, sourceVariable: null, provider: 'not-configured', connectionMode: 'unknown' }

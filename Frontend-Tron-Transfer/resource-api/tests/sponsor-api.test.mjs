@@ -108,14 +108,24 @@ test('Sponsor database status identifies the selected URL source and provider wi
   })
   assert.equal(sponsorDatabaseConnectionString(env), env.SPONSOR_DATABASE_URL_POOLED)
 
-  const direct = sponsorDatabaseConnectionInfo({ DATABASE_URL: 'postgres://user:password@db.render.com/sponsor' })
-  assert.deepEqual(direct, {
-    configured: true,
-    sourceVariable: 'DATABASE_URL',
-    provider: 'render-postgres',
-    connectionMode: 'direct',
-    identityFingerprint: sponsorDatabaseConnectionInfo({ DATABASE_URL: 'postgres://user:password@db.render.com/sponsor' }).identityFingerprint,
+  const renderOnly = sponsorDatabaseConnectionInfo({ DATABASE_URL: 'postgres://user:password@db.render.com/sponsor' })
+  assert.deepEqual(renderOnly, {
+    configured: false,
+    sourceVariable: null,
+    provider: 'not-configured',
+    connectionMode: 'unknown',
   })
+  const pinnedNeon = 'postgres://owner_admin:secret@ep-existing.ap-southeast-1.aws.neon.tech/tron-transfer?sslmode=require'
+  const renderFallback = sponsorDatabaseConnectionInfo({
+    DATABASE_URL: 'postgres://user:password@db.render.com/sponsor',
+    OWNER_ADMIN_DATABASE_URL: pinnedNeon,
+  })
+  assert.equal(renderFallback.sourceVariable, 'OWNER_ADMIN_DATABASE_URL')
+  assert.equal(renderFallback.provider, 'neon')
+  assert.equal(sponsorDatabaseConnectionString({
+    DATABASE_URL: 'postgres://user:password@db.render.com/sponsor',
+    OWNER_ADMIN_DATABASE_URL: pinnedNeon,
+  }), pinnedNeon)
   assert.deepEqual(sponsorDatabaseConnectionInfo({}), {
     configured: false,
     sourceVariable: null,
@@ -279,6 +289,24 @@ test('wallet authentication prioritizes the explicitly pinned Owner Admin databa
     DATABASE_URL: unrelatedRuntime,
   }), unrelatedRuntime)
   assert.equal(walletAuthDatabaseConnectionString({}), null)
+})
+
+test('Render PostgreSQL is never selected when an existing Neon target is configured', () => {
+  const ownerAdmin = 'postgres://owner_admin:secret@ep-existing.ap-southeast-1.aws.neon.tech/tron-transfer?sslmode=require'
+  const sponsorPooled = 'postgres://sponsor:secret@ep-existing-pooler.ap-southeast-1.aws.neon.tech/tron-transfer?sslmode=require'
+  const render = 'postgres://render:secret@dpg-example.singapore-postgres.render.com/renderdb'
+  assert.equal(sponsorDatabaseConnectionString({
+    SPONSOR_DATABASE_URL_POOLED: render,
+    DATABASE_URL_POOLED: render,
+    DATABASE_URL: render,
+    OWNER_ADMIN_DATABASE_URL: ownerAdmin,
+  }), ownerAdmin)
+  assert.equal(sponsorDatabaseConnectionString({
+    SPONSOR_DATABASE_URL_POOLED: sponsorPooled,
+    DATABASE_URL: render,
+    OWNER_ADMIN_DATABASE_URL: ownerAdmin,
+  }), sponsorPooled)
+  assert.equal(sponsorDatabaseConnectionString({ DATABASE_URL: render }), null)
 })
 
 test('pinned Owner Admin direct Neon URL is the runtime fallback when shared database URLs are absent', () => {
