@@ -663,3 +663,36 @@ The code and deployment work above is not equivalent to completing all six produ
 - Browser acceptance requires an authenticated test operator session and an actual desktop/mobile browser session. No authenticated browser session was available to this continuation.
 
 No Neon production records, wallet key material, TRӾ contract state, or TRON Mainnet transaction state were changed by this continuation.
+
+
+## 2026-11-29 continuation — direct Render API endpoint configuration
+
+The existing Render frontend static site and Resource API service were inspected directly in the existing workspace. Both services remain attached to the existing repository and production branch; no replacement service, database, repository or branch was created.
+
+### Direct configuration change
+
+The frontend static site now has both public build-time Resource API endpoint overrides set to the existing Resource API origin:
+
+- `VITE_RESOURCE_API_URL=https://tron-transfer-resource-api.onrender.com`
+- `VITE_RESOURCE_API_BASE_URL=https://tron-transfer-resource-api.onrender.com`
+
+Reason: the AETHERIA monitoring component reads `VITE_RESOURCE_API_URL`, while the TRӾ Mainnet helper reads `VITE_RESOURCE_API_BASE_URL`. Both now resolve to the same existing Resource API service. The Render update used merge semantics; it did not replace or expose other environment settings. The frontend rebuilt and Render reported the environment-update deployment Live at `dep-dc5kafui0phs73e2uin0`. Its build log reported 223 frontend tests passed, 0 failed, followed by a successful Vite production build and the static site live message.
+
+The Resource API already allows the exact frontend origin `https://tron-transfer.onrender.com` in its CORS origin set. No new API CORS origin or broad wildcard was added. No backend environment variables or secret values were changed.
+
+### Six-stage tracker after this configuration pass
+
+1. **Sponsor `ln` runtime exception — OPEN / not reproduced.** The current Sponsor component source has the previously missing `ownerAdminCsrfToken` state setter. The distinct `Cannot access 'ln' before initialization` failure still has no captured authenticated browser stack in this continuation. Do not infer that the earlier missing-setter fix proves the separate TDZ exception was fixed.
+2. **Owner/Sponsor route, component and action audit — PARTIAL.** Static route and operation contract tests pass, but authenticated action-by-action browser audit remains outstanding.
+3. **Exchange-style frontend redesign — PARTIAL.** The graphite/gold responsive design layer and workspace navigation are deployed; full page-by-page visual review and removal/consolidation of remaining legacy styling are not accepted as complete.
+4. **Guided workflow for every supported write operation — PARTIAL.** Existing Owner/Sponsor confirmation and durable-ledger controls plus dedicated withdrawal/receipt surfaces are covered by static tests. Each supported operation still needs authenticated end-to-end browser acceptance.
+5. **Desktop/mobile browser acceptance — OPEN.** Automated frontend tests/build and Render deployment are not substitutes for real authenticated desktop/mobile browser sessions. No browser automation session was available in this pass.
+6. **Managed signing and production acceptance — OPEN.** The KMS adapter remains disconnected from the active Owner/Sponsor operation APIs. No AWS KMS key material, key ARNs, workload identity or IAM permissions were configured. Existing local-vault signing remains active; the KMS feature remains default-off. Do not request private keys, mnemonics, passwords or cloud credentials through chat.
+
+### Safety and deployment notes
+
+- Both existing Render services were already Live on commit `e59e50cebfaa3ba213a62be4428da378ab8d5062`; the frontend environment-update deployment is also Live.
+- The Resource API CORS allowlist and existing service URL are already aligned with the frontend origin.
+- The frontend build emitted a large-chunk advisory; the build itself succeeded. Code splitting remains a separate performance improvement, not a deployment blocker.
+- No Neon production data/schema, TRӾ contract state, Owner/Sponsor wallet identity, key material or TRON Mainnet transaction state was changed.
+- No Mainnet transaction was signed or broadcast.
