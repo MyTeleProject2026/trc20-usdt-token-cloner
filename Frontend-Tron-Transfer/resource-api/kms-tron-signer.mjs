@@ -103,8 +103,8 @@ export function assertKmsSignerConfiguration({ role, env = process.env, enabled 
   const sponsorKeyArn = String(env.SPONSOR_KMS_KEY_ARN || '').trim()
   if (!ownerKeyArn || !sponsorKeyArn) fail('KMS_BOTH_ROLE_KEYS_REQUIRED', 503)
   if (ownerKeyArn === sponsorKeyArn) fail('KMS_ROLE_KEYS_MUST_BE_DISTINCT', 503)
-  const ownerKeyRegion = ownerKeyArn.match(/^arn:aws:kms:([a-z0-9-]+):\\d{12}:key\\/[0-9a-f-]{36}$/i)?.[1]
-  const sponsorKeyRegion = sponsorKeyArn.match(/^arn:aws:kms:([a-z0-9-]+):\\d{12}:key\\/[0-9a-f-]{36}$/i)?.[1]
+  const ownerKeyRegion = ownerKeyArn.match(/^arn:aws:kms:([a-z0-9-]+):\d{12}:key\/[0-9a-f-]{36}$/i)?.[1]
+  const sponsorKeyRegion = sponsorKeyArn.match(/^arn:aws:kms:([a-z0-9-]+):\d{12}:key\/[0-9a-f-]{36}$/i)?.[1]
   if (!ownerKeyRegion || !sponsorKeyRegion) fail('KMS_SIGNING_KEY_NOT_CONFIGURED', 503)
   if (ownerKeyRegion !== sponsorKeyRegion) fail('KMS_ROLE_KEYS_MUST_SHARE_REGION', 503)
   if (!/^T[1-9A-HJ-NP-Za-km-z]{33}$/.test(ownerAddress) || !/^T[1-9A-HJ-NP-Za-km-z]{33}$/.test(sponsorAddress)) {
