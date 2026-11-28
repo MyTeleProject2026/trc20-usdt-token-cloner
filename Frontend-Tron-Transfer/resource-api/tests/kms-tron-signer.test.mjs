@@ -1,5 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { SigningKey, computeAddress } from 'ethers'
+import { TronWeb } from 'tronweb'
 import {
   assertKmsSignerConfiguration,
   parseKmsEcdsaDerSignature,
@@ -76,4 +78,40 @@ test('KMS signer refuses incomplete two-role key configuration', () => {
     enabled: true,
     env: { TRON_OWNER_ADDRESS: OWNER, OWNER_KMS_KEY_ARN: ownerArn },
   }), error => error.code === 'KMS_BOTH_ROLE_KEYS_REQUIRED')
+})
+
+
+test('KMS configuration fails closed unless both existing Owner and Sponsor addresses are present and distinct', () => {
+  const ownerArn = 'arn:aws:kms:ap-southeast-1:123456789012:key/00000000-0000-0000-0000-000000000001'
+  const sponsorArn = 'arn:aws:kms:ap-southeast-1:123456789012:key/00000000-0000-0000-0000-000000000002'
+  assert.throws(() => assertKmsSignerConfiguration({
+    role: 'owner', enabled: true,
+    env: { TRON_OWNER_ADDRESS: OWNER, OWNER_KMS_KEY_ARN: ownerArn, SPONSOR_KMS_KEY_ARN: sponsorArn },
+  }), error => error.code === 'KMS_BOTH_WALLET_IDENTITIES_REQUIRED')
+  assert.throws(() => assertKmsSignerConfiguration({
+    role: 'sponsor', enabled: true,
+    env: { SPONSOR_MAINNET_ADDRESS: SPONSOR, OWNER_KMS_KEY_ARN: ownerArn, SPONSOR_KMS_KEY_ARN: sponsorArn },
+  }), error => error.code === 'KMS_BOTH_WALLET_IDENTITIES_REQUIRED')
+  assert.throws(() => assertKmsSignerConfiguration({
+    role: 'owner', enabled: true,
+    env: { TRON_OWNER_ADDRESS: OWNER, SPONSOR_MAINNET_ADDRESS: OWNER, OWNER_KMS_KEY_ARN: ownerArn, SPONSOR_KMS_KEY_ARN: sponsorArn },
+  }), error => error.code === 'KMS_OWNER_SPONSOR_IDENTITIES_NOT_DISTINCT')
+})
+
+test('recoverable TRON KMS signature binds the digest to the exact existing wallet address', () => {
+  const privateKey = '0x' + '11'.repeat(32)
+  const signingKey = new SigningKey(privateKey)
+  const digest = 'a'.repeat(64)
+  const signature = signingKey.sign('0x' + digest)
+  const evmAddress = computeAddress(signingKey.publicKey)
+  const tronWeb = new TronWeb({ fullHost: 'https://api.trongrid.io' })
+  const expectedAddress = tronWeb.address.fromHex('41' + evmAddress.slice(2))
+  const recovered = recoverTronKmsSignature({
+    digest, r: signature.r, s: signature.s, expectedAddress, tronWeb,
+  })
+  assert.match(recovered, /^[0-9a-f]{130}$/)
+  assert.equal(recovered.slice(0, 64), signature.r.slice(2).toLowerCase())
+  assert.equal(recovered.slice(64, 128), signature.s.slice(2).toLowerCase())
+  const recovery = Number.parseInt(recovered.slice(128), 16)
+  assert.ok(recovery >= 0 && recovery <= 3)
 })
