@@ -111,7 +111,7 @@ body:has(.trax-admin-shell)::before{display:none!important}
   .trax-admin-topbar{background:rgba(12,13,16,.97)}
   .trax-admin-content{padding-bottom:calc(112px + env(safe-area-inset-bottom,0px))}
   .trax-admin-shell .trax-mobile-nav{grid-template-columns:repeat(4,minmax(0,1fr))}
-  .trax-admin-shell .trax-mobile-nav-sponsor{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .trax-admin-shell .trax-mobile-nav-sponsor{grid-template-columns:repeat(5,minmax(0,1fr))}
   .trax-admin-shell .sponsor-product-tabs{width:100%;overflow-x:auto}
 }
 @media(prefers-reduced-motion:reduce){.trax-admin-shell *{scroll-behavior:auto!important;animation-duration:.01ms!important;transition-duration:.01ms!important}}
