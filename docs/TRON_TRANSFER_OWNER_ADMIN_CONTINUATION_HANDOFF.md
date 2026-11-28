@@ -610,3 +610,56 @@ However, this adapter is not integrated into the active Owner/Sponsor transactio
 ### Safety
 
 No wallet identities or private key material were changed. No production database migration, TRON Mainnet signing, broadcast, deployment, stake, delegation, or withdrawal was initiated. Continue directly on the same production branch and existing two Render services. Never request wallet secrets or cloud credentials in chat.
+
+
+## 2026-11-29 continuation update — route/operation contracts and KMS hardening
+
+Latest verified source revision before this handoff update: `20d8e14281681f29ebc25bbe6f9195407829d0a9`.
+
+### Direct source changes in this continuation
+
+1. `Frontend-Tron-Transfer/resource-api/kms-tron-signer.mjs`
+   - KMS role configuration now requires both configured existing Owner and Sponsor TRON address identities before either role can be configured.
+   - Both address strings must pass the TRON Base58 address shape check.
+   - Owner and Sponsor identities must be distinct regardless of which role is being configured.
+   - Existing two distinct KMS ARN requirement remains.
+   - The signing feature remains explicitly disabled unless `TRON_KMS_SIGNING_ENABLED=true`; no live key ARNs or AWS credentials were added.
+
+2. `Frontend-Tron-Transfer/resource-api/tests/kms-tron-signer.test.mjs`
+   - Added fail-closed tests for missing Owner identity, missing Sponsor identity, and identical Owner/Sponsor addresses.
+   - Added a positive recoverable-signature test using an isolated deterministic test key and digest. It verifies the resulting 65-byte TRON signature recovers to the exact corresponding TRON address.
+   - Render build logs confirmed the new KMS identity-isolation and signature-recovery tests passed.
+
+3. `Frontend-Tron-Transfer/tests/owner-sponsor-acceptance-contract.test.mjs`
+   - Added route coverage checks for all currently declared Owner and Sponsor pages.
+   - Added Owner workflow checks for durable operation preparation, exact confirmation phrase + intent hash, confirmation claim, fresh Mainnet preflight, signer verification, durable ledger lifecycle, and solidified transaction reconciliation.
+   - Added Sponsor workflow checks for prepared/reserved operation state, explicit confirmation, pause guard, signed-payload persistence before broadcast, and solidified verification.
+   - Added final-theme load-order, responsive-surface and reduced-motion checks.
+   - Render frontend build logs confirmed these new tests passed.
+
+### Deployment verification for source revision `20d8e14281681f29ebc25bbe6f9195407829d0a9`
+
+- Owner Admin frontend Render deployment: `live` (deployment `dep-dc5k260473hc73arr25g`).
+- Resource API Render deployment: `live` (deployment `dep-dc5k260473hc73arr190`).
+- Frontend build logs: 218 tests passed, 0 failed; Vite production build completed and site was reported live.
+- The new Owner/Sponsor route and write-operation contract tests passed.
+- Resource API build logs show all six KMS adapter tests, including the new exact-address recovery test, passed; `npm run check` completed and Render reported Build successful.
+
+### Acceptance status must remain truthful
+
+The code and deployment work above is not equivalent to completing all six production acceptance gates.
+
+- Exact Sponsor `ln` runtime exception: still not reproduced. User reports Sponsor currently works. No authenticated failing stack has been observed, so no root cause is asserted.
+- Full route/component/action audit: static route and operation contract checks added; full authenticated interaction audit across every button/action remains outstanding.
+- Complete exchange-style visual redesign: final graphite/gold layer is deployed and tested for load order/responsive coverage, but visual pixel review and full replacement of all legacy component styling are not accepted as complete.
+- Guided write workflows: Owner and Sponsor write paths have existing explicit confirmation and durable receipt/reconciliation controls, and are now guarded by acceptance contract tests. Each individual supported write type still needs authenticated end-to-end browser acceptance.
+- Desktop/mobile browser acceptance: not performed in an authenticated browser in this continuation. Automated source/build tests are not a substitute.
+- Managed signing/production acceptance: KMS adapter is hardened and tested but remains disconnected from Owner/Sponsor transaction routes. Active routes still use local-vault/client signing. No AWS KMS keys have been imported, no Render workload identity/IAM permissions configured, and no production KMS cutover approved.
+
+### External prerequisites for the remaining production gates
+
+- KMS migration requires a secure offline process controlled by the wallet/key custodian to import the exact existing Owner and Sponsor secp256k1 keys into separate AWS KMS keys, then verify public-key/address equivalence. Never paste keys or AWS credentials into ChatGPT, GitHub, source code or Render build logs.
+- Production KMS integration must be implemented behind a default-off server-side gate and accepted with the existing transaction ledgers, pause checks, idempotency, exact confirmation and solidified receipt reconciliation preserved. Do not turn on the KMS feature flag merely because the adapter tests pass.
+- Browser acceptance requires an authenticated test operator session and an actual desktop/mobile browser session. No authenticated browser session was available to this continuation.
+
+No Neon production records, wallet key material, TRӾ contract state, or TRON Mainnet transaction state were changed by this continuation.
