@@ -12,6 +12,8 @@ import { createPendingOwnerAcceptanceApi } from './pending-owner-acceptance-api.
 import { createSponsorWalletAuthApi } from './sponsor-wallet-auth-api.mjs'
 import { createWalletSignerAcceptanceApi } from './wallet-signer-acceptance-api.mjs'
 import { resolveTronScanApiKey } from './tronscan-config.mjs'
+import { createKmsTronSigner } from './kms-tron-signer.mjs'
+import { TronWeb } from 'tronweb'
 
 export const MAINNET_RPC = 'https://api.trongrid.io'
 export const TATUM_MAINNET_RPC = 'https://tron-mainnet.gateway.tatum.io'
@@ -316,11 +318,21 @@ export function send(res, status, payload, origin) {
   return true
 }
 
-export function createServer({ env = process.env, allowedAddress = env.TRON_OWNER_ADDRESS || env.TRON_OWNER_WALLET_ADDRESS || '', fetchImpl = fetch, sponsorEngine, sponsorDatabase } = {}) {
+export function createServer({ env = process.env, allowedAddress = env.TRON_OWNER_ADDRESS || env.TRON_OWNER_WALLET_ADDRESS || '', fetchImpl = fetch, sponsorEngine, sponsorDatabase, kmsSigner: injectedKmsSigner = null } = {}) {
   const runtimeObservatory = createRuntimeObservatory()
+  // The KMS adapter is instantiated only behind an explicit server-side flag.
+  // AWS SDK credential resolution remains the workload's default credential chain;
+  // no key material or credentials are accepted from HTTP requests.
+  let kmsSignerPromise = null
+  const kmsSigner = injectedKmsSigner || (env.TRON_KMS_SIGNING_ENABLED === 'true' ? {
+    signPreparedTransaction: async args => {
+      kmsSignerPromise ||= createKmsTronSigner({ env, tronWeb: new TronWeb({ fullHost: MAINNET_RPC }) })
+      return (await kmsSignerPromise).signPreparedTransaction(args)
+    },
+  } : null)
   const ownerWalletAuthApi = createOwnerWalletAuthApi({ env, send })
   const ownerOperationApi = createOwnerOperationApi({
-    env, send, fetchImpl, database: sponsorDatabase || null,
+    env, send, fetchImpl, database: sponsorDatabase || null, kmsSigner,
     authenticateManagedSession: (req, options) => ownerWalletAuthApi.authenticateRequest(req, options),
   })
   const traxDeploymentApi = createTRAXDeploymentApi({
@@ -340,7 +352,7 @@ export function createServer({ env = process.env, allowedAddress = env.TRON_OWNE
     },
   })
   const sponsorApi = createSponsorResourceApi({
-    env, allowedAddress, fetchImpl,
+    env, allowedAddress, fetchImpl, kmsSigner,
     ...(sponsorEngine ? { engine: sponsorEngine } : {}),
     ...(sponsorDatabase ? { getDatabase: sponsorDatabase } : {}),
     authenticateManagedSession: (req, options) => sponsorWalletAuthApi.authenticateRequest(req, options),
