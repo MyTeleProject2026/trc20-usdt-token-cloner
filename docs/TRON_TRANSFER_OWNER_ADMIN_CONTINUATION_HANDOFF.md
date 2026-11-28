@@ -696,3 +696,68 @@ The Resource API already allows the exact frontend origin `https://tron-transfer
 - The frontend build emitted a large-chunk advisory; the build itself succeeded. Code splitting remains a separate performance improvement, not a deployment blocker.
 - No Neon production data/schema, TRӾ contract state, Owner/Sponsor wallet identity, key material or TRON Mainnet transaction state was changed.
 - No Mainnet transaction was signed or broadcast.
+
+
+## 2026-11-29 continuation — gated KMS integration wired into Owner and Sponsor flows
+
+Latest implementation revision before this handoff note: `9dd4258dce12b61186e1866e9b00d1d035c27f6d`.
+
+### Implemented in the existing production branch
+
+1. `resource-api/server.js`
+   - Instantiates the KMS adapter lazily only when `TRON_KMS_SIGNING_ENABLED=true`.
+   - Uses AWS SDK default credential resolution; no AWS credentials or private keys are accepted in HTTP payloads.
+   - Injects the same adapter into Owner operation and Sponsor resource APIs.
+
+2. `resource-api/owner-operation-api.mjs`
+   - Adds a KMS server-signing branch to the existing Owner operation confirmation endpoint.
+   - KMS is selected only when the explicit feature flag is true, the adapter exists, and both Owner/Sponsor KMS identities pass configuration validation.
+   - With KMS enabled but unavailable/misconfigured, confirmation returns a fail-closed service error; it does not fall back to a client-supplied signature.
+   - The existing Owner intent hash, exact confirmation phrase, atomic confirmation claim, fresh Mainnet preflight, recovered-address/permission verification, durable signed payload journal, one broadcast attempt and solidified receipt reconciliation remain in the existing sequence.
+
+3. `resource-api/sponsor-api.mjs`
+   - Adds the corresponding KMS branch to Sponsor operation submission.
+   - It still requires the Sponsor-authenticated operation reference, an existing prepared transaction, Sponsor ledger durability, current database identity, the write-control row lock/pause check, the existing engine submit protocol, signed-payload persistence before broadcast and solidified reconciliation.
+   - KMS-enabled submission without a configured signer is rejected; no client-signing fallback is allowed.
+
+4. `src/TRXMainnetPanel.jsx` and `src/SponsorWalletManager.jsx`
+   - Owner confirmation re-reads the durable operation and signing mode immediately before approval. It requests a local signature only in client-local mode; KMS mode sends the same explicit approval without a client-signed transaction.
+   - Sponsor refreshes server signing status before the final approval prompt and clearly distinguishes local signing from server-side Sponsor KMS signing. It sends a client signature only in client-local mode.
+   - Existing wallet session authentication and operation-specific confirmation remain in place.
+
+5. `resource-api/kms-tron-signer.mjs`
+   - Validates both distinct TRON wallet addresses, both distinct key ARNs, and now requires both key ARNs to be in the same AWS Region.
+   - If no explicit `AWS_REGION`/`AWS_DEFAULT_REGION` is supplied, the adapter derives its SDK Region from the configured KMS ARN.
+   - Checks the KMS key's `ECC_SECG_P256K1` spec, `SIGN_VERIFY` usage and `ECDSA_SHA_256` algorithm; obtains the public key and independently derives its TRON address before signing.
+   - Recomputes the transaction ID from the exact `raw_data_hex`, signs that digest, parses the DER ECDSA signature, recovers the TRON signer address, and rejects a mismatch before returning a signed transaction.
+
+6. Tests
+   - Added Owner and Sponsor API tests for KMS signing, fail-closed behavior, and durable signed-payload persistence before broadcast.
+   - Added an adapter cryptographic test with isolated test keys for both roles and exact digest/address verification.
+   - Added same-Region validation coverage. These are test keys only; they are not production wallet material.
+
+### AWS KMS key-import facts and required secure provisioning
+
+AWS documentation confirms that asymmetric key material can be imported into AWS KMS, including `ECC_SECG_P256K1` (secp256k1). Imported asymmetric key material must be supplied in a compatible RFC 5915 / PKCS#8 DER representation. Create each KMS key with `Origin=EXTERNAL`, `KeySpec=ECC_SECG_P256K1`, `KeyUsage=SIGN_VERIFY`, and `SigningAlgorithms=[ECDSA_SHA_256]`. Owner and Sponsor require two separate keys in the same AWS Region. The KMS adapter verifies that the imported public key derives to the already-configured wallet address before it will sign.
+
+This is an offline key-custodian operation, not a chat operation. Export/convert the existing Owner and Sponsor private keys only within the custodian-controlled secure environment; wrap each key using the KMS import token/public key; import the wrapped material; retain an independently protected recovery copy under the custodian's key-management policy; and compare each KMS public-key-derived TRON address against the existing wallet address before permitting any signing. Do not put plaintext key material, import tokens, wrapping files, AWS credentials, passwords or mnemonics in GitHub, Render logs, tickets, or ChatGPT.
+
+The Resource API uses the AWS SDK default credential provider chain. Production IAM must grant only `kms:GetPublicKey` and `kms:Sign` against the two exact key ARNs, and the deployed workload must receive those permissions through an approved secure AWS credential mechanism. No IAM policy, role trust, access key, key ARN, or imported key material was provisioned by this code-only continuation.
+
+### Deployment and acceptance state
+
+- The API integration and UI integration are committed on the existing branch; no new repository, branch, service or database was created.
+- Render's preceding integration build reported **307 tests passed, 0 failed, 1 skipped**; the frontend build reported **223 tests passed, 0 failed**. Those logs include the Owner KMS confirmation test, Sponsor KMS submit/persist-before-broadcast test, and exact KMS digest/public-address test.
+- The latest follow-up source revision adds strict same-Region KMS validation and its regression test; its new deployments must be checked separately before treating that revision as deployed.
+- `TRON_KMS_SIGNING_ENABLED` remains off/unset. No production KMS call, Mainnet signature, broadcast, wallet import, database migration, or wallet identity change was performed.
+
+### Six-stage tracker after this implementation
+
+1. **Sponsor `ln` runtime exception — OPEN / not reproduced.** Exact authenticated browser stack remains unavailable.
+2. **Owner/Sponsor route/component/action audit — PARTIAL.** Static contracts and operation-level API tests are expanded; authenticated browser action audit is still required.
+3. **Exchange-style frontend redesign — PARTIAL.** Existing deployed theme and navigation remain; full page-by-page visual acceptance is outstanding.
+4. **Guided write workflows — PARTIAL.** KMS-aware Owner/Sponsor confirmation modes are implemented; each supported write type still needs authenticated end-to-end acceptance.
+5. **Desktop/mobile browser acceptance — OPEN.** Automated build/tests are not browser acceptance.
+6. **Managed signing/production acceptance — IMPLEMENTATION PARTIAL; ACTIVATION BLOCKED.** Adapter is now wired into Owner and Sponsor operation paths and covered by injected-signer tests. Production still requires secure import of the two exact existing wallet keys, independent address verification, AWS workload credentials and least-privilege IAM, real KMS signing known-answer acceptance, security review, and controlled activation. Keep the feature flag off until all of those gates pass.
+
+No production wallet keys, database records/schema, TRӾ contract state, or TRON Mainnet transaction state were changed.
