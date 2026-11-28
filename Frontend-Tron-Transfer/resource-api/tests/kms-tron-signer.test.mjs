@@ -1,4 +1,5 @@
 import test from 'node:test'
+import { createHash } from 'node:crypto'
 import assert from 'node:assert/strict'
 import { SigningKey, computeAddress } from 'ethers'
 import { TronWeb } from 'tronweb'
@@ -155,7 +156,8 @@ test('KMS signer signs the exact TRON txID digest and verifies distinct Owner an
     const result = await signer.signPreparedTransaction({ role, transaction })
     assert.equal(result.signerAddress, expected)
     assert.deepEqual(result.signedTransaction.raw_data, transaction.raw_data)
-    assert.deepEqual(result.signedTransaction.signature, [assert.match(result.signedTransaction.signature[0], /^[0-9a-f]{130}$/) && result.signedTransaction.signature[0]])
+    assert.equal(result.signedTransaction.signature.length, 1)
+    assert.match(result.signedTransaction.signature[0], /^[0-9a-f]{130}$/)
     assert.equal(result.digest, txID)
   }
   assert.equal(calls.filter(call => call.input.Message).length, 2)
