@@ -4,6 +4,7 @@ import App from './App.jsx'
 import './styles.css'
 import './owner-console-refresh.css'
 import './exchange-experience.css'
+import './exchange-theme-final.css'
 
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {
   window.addEventListener('load', () => {
