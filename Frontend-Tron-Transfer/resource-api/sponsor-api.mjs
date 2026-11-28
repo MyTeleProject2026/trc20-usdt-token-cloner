@@ -1045,7 +1045,7 @@ export function createSponsorResourceApi({
       if (!localSponsorSigningImplemented() || typeof engine.submitSigned !== 'function') return reply(res, 423, { success: false, error: 'sponsor-local-signer-not-implemented' }, origin)
       if (engine.readiness().clientSigningAvailable !== true) return reply(res, 423, { success: false, error: 'sponsor-mainnet-execution-gates-disabled' }, origin)
       const kmsSigningRequested = env.TRON_KMS_SIGNING_ENABLED === 'true'
-      const kmsSigningAvailable = kmsSigningRequested && typeof kmsSigner?.signPreparedTransaction === 'function'
+      const kmsSigningAvailable = kmsSigningRequested && kmsSigningStatus().ready && typeof kmsSigner?.signPreparedTransaction === 'function'
       if (kmsSigningRequested && !kmsSigningAvailable) return reply(res, 503, { success: false, error: 'sponsor-kms-signer-unavailable' }, origin)
       if (!rateLimit(req, 'submit', 3)) return reply(res, 429, { success: false, error: 'rate-limited' }, origin)
       let body
