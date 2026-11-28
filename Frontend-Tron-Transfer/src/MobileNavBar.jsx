@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { ChevronRight, Grid2X2, Wallet, X } from 'lucide-react'
 
 const OWNER_PRIMARY = ['home', 'deploy', 'monitor', 'portfolio', 'profile']
-const SPONSOR_PRIMARY = ['sponsor', 'sponsor-resources', 'sponsor-activity']
+const SPONSOR_PRIMARY = ['sponsor', 'sponsor-resources', 'sponsor-automation', 'sponsor-assets']
 
 function grouped(items) {
   return Object.entries(items.reduce((result, item) => {
