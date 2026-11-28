@@ -1139,7 +1139,7 @@ This request is sent to the authenticated TRON Transfer Resource API. The Resour
           + '\\nEstimated Bandwidth fee: ' + formatSunAsTrx(requiredBandwidthFeeSun) + ' TRX'
           + '\\nProtected liquid reserve: ' + formatSunAsTrx(feeReserveSun) + ' TRX'
           + '\\nExpires: ' + new Date(expiration).toLocaleString()
-          + '\\n\\nThe fee estimate uses the current Mainnet Bandwidth price and transaction size. The API rechecks live balance, reserve and fee before its single broadcast attempt. ' + (serverKmsSigning ? 'The Resource API uses the separately provisioned Sponsor KMS key and verifies its public-key address before signing.' : 'Only the imported local Sponsor Wallet signs this transaction.')',
+          + '\\n\\nThe fee estimate uses the current Mainnet Bandwidth price and transaction size. The API rechecks live balance, reserve and fee before its single broadcast attempt. ' + (serverKmsSigning ? 'The Resource API uses the separately provisioned Sponsor KMS key and verifies its public-key address before signing.' : 'Only the imported local Sponsor Wallet signs this transaction.'),
       })
       if (!approvedLocalSigning) {
         try {
