@@ -562,6 +562,9 @@ export function createOwnerOperationApi({
     return pool
   }
   const reply = (res, status, payload, origin) => { send(res, status, payload, origin); return true }
+  const signingMode = () => env.TRON_KMS_SIGNING_ENABLED === 'true'
+    ? (typeof kmsSigner?.signPreparedTransaction === 'function' ? 'kms-server' : 'kms-unavailable')
+    : 'client-local'
   const rateBuckets = new Map()
   function consumeRateLimit(sessionId, action) {
     const limits = { prepare: 6, confirm: 3, cancel: 6, read: 30 }
@@ -622,7 +625,7 @@ export function createOwnerOperationApi({
         const reservedUsdtBaseUnits = await readReservedUsdtBaseUnits(db, String(env.TRON_OWNER_ADDRESS || ''))
         const reservedTrxBaseUnits = await readReservedOwnerTrxBaseUnits(db, String(env.TRON_OWNER_ADDRESS || ''))
         return reply(res, 200, {
-          success: true, network: 'TRON Mainnet', executionEnabled: executionGateEnabled(env),
+          success: true, network: 'TRON Mainnet', executionEnabled: executionGateEnabled(env), signingMode: signingMode(),
           reservedUsdtBaseUnits, reservedTrxBaseUnits,
           operations: rows.map(row => ({
             operationId: row.operation_id, operationType: row.operation_type,
@@ -738,7 +741,7 @@ export function createOwnerOperationApi({
           intentSha256: String(record.intent_sha256 || '').trim(),
           transactionExpiresAt: transaction.raw_data?.expiration || null,
           unsignedTransaction: transaction,
-          walletSignatureRequired: true, executionEnabled: executionGateEnabled(env),
+          walletSignatureRequired: signingMode() === 'client-local', signingMode: signingMode(), executionEnabled: executionGateEnabled(env),
           note: executionGateEnabled(env)
             ? 'Review the exact intent and submit a separate confirmation to sign and broadcast.'
             : 'Prepared for review only. Signing and broadcasting remain disabled until the execution and verified-ledger gates are enabled.',
@@ -964,7 +967,7 @@ export function createOwnerOperationApi({
           reconciliation: reconciliation
             ? { solidified: reconciliation.solidified === true, status: reconciliation.status || 'unknown', blockNumber: reconciliation.blockNumber || null }
             : { attempted: false },
-          executionEnabled: executionGateEnabled(env),
+          executionEnabled: executionGateEnabled(env), signingMode: signingMode(),
         }, origin)
       }
 
