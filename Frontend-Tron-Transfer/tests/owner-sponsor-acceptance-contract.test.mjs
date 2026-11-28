@@ -60,14 +60,16 @@ test('Sponsor write confirmation is bound to a reserved durable operation and pa
 test('the final theme stylesheet is loaded after legacy styles and includes responsive operation surfaces', async () => {
   const main = await read('../src/main.jsx')
   const theme = await read('../src/exchange-theme-final.css')
+  const operations = await read('../src/exchange-experience.css')
   const legacy = main.indexOf("import './styles.css'")
   const final = main.indexOf("import './exchange-theme-final.css'")
   assert.ok(legacy >= 0 && final > legacy, 'Final exchange theme must load after legacy styles')
-  for (const selector of ['.trax-admin-shell', '.trax-sidebar', '.trax-admin-topbar', '.trax-mobile-nav', '.sponsor-card', '.trax-receipt-open']) {
+  for (const selector of ['.trax-admin-shell', '.trax-sidebar', '.trax-admin-topbar', '.trax-mobile-nav', '.sponsor-card', '.trax-history-item']) {
     assert.ok(theme.includes(selector), 'Theme coverage missing ' + selector)
   }
   assert.ok(theme.includes('@media'), 'Final theme must include responsive overrides')
   assert.ok(theme.includes('prefers-reduced-motion'), 'Final theme must respect reduced motion')
+  assert.ok(operations.includes('.trax-admin-shell .trax-receipt-open'), 'Operation receipt actions must retain exchange-theme styling')
 })
 
 test('KMS source remains fail-closed and separates existing Owner and Sponsor identities', async () => {
