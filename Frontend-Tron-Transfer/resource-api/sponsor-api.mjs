@@ -504,7 +504,9 @@ export function createSponsorResourceApi({
                 ownerWalletEnrolled = ownerAccount?.enabled === true && ownerAccount.wallet_address === ownerAddress
                 sponsorWalletEnrolled = sponsorAccount?.enabled === true && sponsorAccount.wallet_address === env.SPONSOR_MAINNET_ADDRESS
                 const signerAudit = await db.query(
-                  "SELECT DISTINCT ON (wallet_role) wallet_role, metadata->>'address' AS accepted_address FROM public.tron_transfer_wallet_auth_audit WHERE event_type='signer_acceptance_verified' AND outcome='success' AND wallet_role IN ('owner','sponsor') ORDER BY wallet_role, created_at DESC",
+                  env.TRON_RENDER_SIGNING_ENABLED === 'true'
+                    ? "SELECT DISTINCT ON (wallet_role) wallet_role, metadata->>'address' AS accepted_address FROM public.tron_transfer_wallet_auth_audit WHERE event_type='signer_acceptance_verified' AND outcome='success' AND metadata->>'source'='render-server-signer' AND wallet_role IN ('owner','sponsor') ORDER BY wallet_role, created_at DESC"
+                    : "SELECT DISTINCT ON (wallet_role) wallet_role, metadata->>'address' AS accepted_address FROM public.tron_transfer_wallet_auth_audit WHERE event_type='signer_acceptance_verified' AND outcome='success' AND wallet_role IN ('owner','sponsor') ORDER BY wallet_role, created_at DESC",
                 )
                 const acceptedByRole = new Map((signerAudit.rows || []).map(row => [row.wallet_role, row.accepted_address]))
                 ownerSignerAcceptanceVerified = acceptedByRole.get('owner') === ownerAddress
