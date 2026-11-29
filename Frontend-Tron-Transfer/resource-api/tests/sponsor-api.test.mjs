@@ -15,17 +15,19 @@ function request(method, path, body, token, ownerSessionFixture, client = {}) {
   const stream = Readable.from(body === undefined ? [] : [Buffer.from(JSON.stringify(body))])
   stream.method = method
   stream.url = path
-  stream.headers = { ...(token ? { authorization: 'Bearer ' + token } : {}), ...(ownerSessionFixture ? { 'x-test-owner-admin-session': 'valid' } : {}), ...(client.headers || {}) }
+  stream.headers = { ...(token ? { 'x-test-application-session': token } : {}), ...(ownerSessionFixture ? { 'x-test-owner-admin-session': 'valid' } : {}), ...(client.headers || {}) }
   stream.socket = { remoteAddress: client.remoteAddress || '127.0.0.1' }
   return stream
 }
 function response() {
   return { status: 0, payload: null }
 }
-function setup({ database = null, engine = null, kmsSigner = null, ownerSessionFixture = OWNER_SESSION_FIXTURE, databaseUrl = '', expectedDatabaseIdentitySha256 = '', migrationChecksum = SPONSOR_LEDGER_MIGRATION_SHA256, recipientMigrationChecksum = 'b03b9abd49bc255158ed9ea61baa51690dea66f2d66374ac97c8fe5373443239', authenticateManagedSession = null, authenticateOwnerAdminSession = async req => req.headers?.['x-test-owner-admin-session'] === 'valid' ? { address: OWNER } : null } = {}) {
+function setup({ database = null, engine = null, managedSigner = null, kmsSigner = null, ownerSessionFixture = OWNER_SESSION_FIXTURE, databaseUrl = '', expectedDatabaseIdentitySha256 = '', migrationChecksum = SPONSOR_LEDGER_MIGRATION_SHA256, recipientMigrationChecksum = 'b03b9abd49bc255158ed9ea61baa51690dea66f2d66374ac97c8fe5373443239', authenticateManagedSession = async req => req.headers?.['x-test-application-session'] === 'application-session-fixture' ? { address: SPONSOR, sessionId: 9 } : null, authenticateOwnerAdminSession = async req => req.headers?.['x-test-owner-admin-session'] === 'valid' ? { address: OWNER } : null } = {}) {
   let clock = Date.now()
   const env = {
     SPONSOR_SESSION_SECRET: SECRET,
+    TRON_RENDER_SIGNING_ENABLED: 'true',
+    TRON_MANAGED_AUTO_EXECUTION_ENABLED: 'true',
     SPONSOR_LEDGER_DURABLE: 'true',
     SPONSOR_LEDGER_BACKUP_VERIFIED: 'true',
     SPONSOR_LEDGER_RESTORE_TESTED: 'true',
@@ -57,7 +59,7 @@ function setup({ database = null, engine = null, kmsSigner = null, ownerSessionF
     getDatabase: () => testDatabase,
     ...(authenticateManagedSession ? { authenticateManagedSession } : {}),
     ...(authenticateOwnerAdminSession ? { authenticateOwnerAdminSession } : {}),
-    ...(kmsSigner ? { kmsSigner } : {}),
+    ...(managedSigner || kmsSigner ? { managedSigner: managedSigner || kmsSigner } : {}),
     engine: engine || {
       readiness: () => ({
         configured: false,
@@ -84,13 +86,8 @@ async function call(api, method, path, body, token, ownerSessionFixture = OWNER_
   return res
 }
 async function authenticated(api) {
-  const challenge = await call(api, 'POST', '/api/sponsor/session/challenge', { address: SPONSOR })
-  assert.equal(challenge.status, 201)
-  const verified = await call(api, 'POST', '/api/sponsor/session/verify', {
-    address: SPONSOR, nonce: challenge.payload.nonce, signature: SIGNATURE,
-  })
-  assert.equal(verified.status, 200)
-  return verified.payload.token
+  // The API test adapter maps this fixture to the single application session.
+  return 'application-session-fixture'
 }
 
 test('Sponsor database status identifies the selected URL source and provider without exposing connection details', async () => {
