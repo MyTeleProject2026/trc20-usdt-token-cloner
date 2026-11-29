@@ -22,7 +22,6 @@ import { predictMainnetContractAddress, recoverMainnetDeployment, waitForSolidif
 const { Pool } = pg
 const OWNER = /^T[1-9A-HJ-NP-Za-km-z]{33}$/
 const TXID = /^[0-9a-f]{64}$/i
-const PHRASE = 'PREPARE TRӾ MAINNET DEPLOYMENT'
 const MAINNET = 'https://api.trongrid.io'
 const sha256 = value => createHash('sha256').update(value).digest('hex')
 function deploymentDatabaseConnectionString(env) {
@@ -455,7 +454,6 @@ export function createTRAXDeploymentApi({
     }
     if (!ready) return send(res, 503, { error: artifactError || 'TRAX_DEPLOYMENT_PREPARATION_GATES_BLOCKED' }, origin)
     const body = await readBody(req)
-    if (body.confirmationPhrase !== PHRASE) return send(res, 400, { error: 'TRAX_DEPLOYMENT_PREPARATION_PHRASE_INVALID' }, origin)
     const idempotencyKey = String(body.idempotencyKey || '')
     if (!/^[A-Za-z0-9._:-]{16,160}$/.test(idempotencyKey)) return send(res, 400, { error: 'TRAX_DEPLOYMENT_IDEMPOTENCY_KEY_INVALID' }, origin)
     const feeLimitSun = String(body.feeLimitSun || '')
@@ -545,7 +543,6 @@ export function createTRAXDeploymentApi({
         success: true, replay: false, deployment: inserted.rows[0],
         intent, intentSha256, unsignedTransaction: unsigned, walletSignatureRequired: true,
         preflight: { estimate, resources: resource, ownerBalanceSun: balanceSun, budget },
-        confirmationPhrase: 'CONFIRM TRӾ MAINNET DEPLOYMENT',
         operationId: inserted.rows[0].operation_id,
         executionEnabled: mainnetEnabled(),
         automaticExecutionEnabled: env.TRON_MANAGED_AUTO_EXECUTION_ENABLED === 'true' && env.TRON_RENDER_SIGNING_ENABLED === 'true' && env.TRON_KMS_SIGNING_ENABLED !== 'true' && typeof managedSigner?.signPreparedTransaction === 'function',
