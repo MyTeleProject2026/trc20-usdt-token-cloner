@@ -9,7 +9,6 @@ import { calculatePortfolioValue, fetchTRXReferencePrice } from './trax-pricing.
 import TRAXOwnershipControls from './TRAXOwnershipControls.jsx'
 import TRAXCreditHistory from './TRAXCreditHistory.jsx'
 import WalletDepositPanel from './WalletDepositPanel.jsx'
-import { runLocalSignerAcceptance } from './lib/local-signer-acceptance.mjs'
 import './trax-mainnet.css'
 
 const DEFAULT_RECIPIENT = ''
@@ -159,15 +158,7 @@ export default function TRXMainnetPanel({ wallet, onConnect, activePage = 'home'
     setDeploymentConfirmationPhrase('')
     setDeploymentExecutionEnabled(false)
   }, [walletReady])
-  const getOwnerSigner = async () => {
-    const signer = wallet?.tronWeb
-    if (!signer || !connectedAddress || !signer.isAddress?.(connectedAddress)
-      || !addressesEqual(signer, signer.defaultAddress?.base58, connectedAddress)
-      || typeof signer.trx?.sign !== 'function') {
-      throw new Error('Unlock the configured encrypted local Owner Wallet before signing.')
-    }
-    return signer
-  }
+
 
   const feeCapSun = useMemo(() => {
     try {
@@ -210,17 +201,12 @@ export default function TRXMainnetPanel({ wallet, onConnect, activePage = 'home'
     } finally { setBusy(false); setStep('') }
   }, [])
 
-  const verifyOwnerLocalSigner = () => run('Running local Owner sign-only acceptance', async () => {
+  const verifyOwnerLocalSigner = () => run('Verifying the Render Owner signer identity', async () => {
     setOwnerSignerAcceptance(null)
-    const signer = await getOwnerSigner()
-    const result = await runLocalSignerAcceptance({
-      authClient: wallet?.authClient,
-      tronWeb: signer,
-      address: connectedAddress,
-      role: 'owner',
-    })
+    const result = await wallet?.authClient?.verifyManagedSignerIdentity()
+    if (!result?.success) throw new Error(result?.error || 'RENDER_OWNER_SIGNER_IDENTITY_VERIFICATION_FAILED')
     setOwnerSignerAcceptance(result)
-    setNotice('Owner local signer acceptance passed for ' + shorten(connectedAddress) + '. The one-time message signature was verified by the Resource API; no transaction, fee or broadcast occurred.')
+    setNotice('Render Owner signer identity and signature recovery verified for ' + shorten(connectedAddress) + '. No transaction, fee or broadcast occurred.')
     return result
   })
 
@@ -814,7 +800,7 @@ export default function TRXMainnetPanel({ wallet, onConnect, activePage = 'home'
 
     {walletReady && ['deploy','portfolio'].includes(activePage) && <div className="trax-signer-acceptance" role="region" aria-label="Owner local signer acceptance">
       <div>
-        <span className="eyebrow">LOCAL SIGNER · SIGN-ONLY</span>
+        <span className="eyebrow">RENDER SIGNER · SIGN-ONLY</span>
         <b>Owner vault key-control check</b>
         <p>Signs a one-time, session-bound Mainnet message locally and asks the API to verify the recovered Owner address. No transaction is created or broadcast.</p>
         {ownerSignerAcceptance && <small className="trax-signer-acceptance-result" role="status">Verified {new Date(ownerSignerAcceptance.verifiedAt).toLocaleString()} · {shorten(ownerSignerAcceptance.address)}</small>}
