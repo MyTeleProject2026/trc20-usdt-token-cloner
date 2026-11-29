@@ -115,10 +115,9 @@ export default function TRXMainnetPanel({ wallet, onConnect, activePage = 'home'
   const readOnlyTronWeb = useMemo(() => new TronWeb({ fullHost: RESOURCE_API_BASE + '/api/tron/mainnet/rpc' }), [])
   const panelWallet = useMemo(() => wallet?.managedSession ? { ...wallet, readOnlyTronWeb } : wallet, [wallet, readOnlyTronWeb])
   const walletReady = Boolean(wallet?.managedSession
-    && wallet?.signerType === 'encrypted-local-owner-vault'
+    && wallet?.signerType === 'render-server-owner'
     && connectedAddress
     && wallet?.tronWeb?.isAddress?.(connectedAddress)
-    && typeof wallet?.tronWeb?.trx?.sign === 'function'
     && addressesEqual(wallet.tronWeb, wallet.tronWeb.defaultAddress?.base58, connectedAddress))
   const refreshOwnerDeposits = useCallback(async () => {
     if (!walletReady || !connectedAddress) return
