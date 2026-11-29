@@ -12,7 +12,10 @@ export const REQUIRED_PRODUCTION_ACCEPTANCE_CHECKS = Object.freeze([
   'writes-remain-paused-until-release',
   'owner-session-for-guarded-administration',
   'session-authentication-configured',
-  'sponsor-local-transaction-signer',
+  'owner-signer-acceptance',
+  'sponsor-signer-acceptance',
+  'sponsor-transaction-engine',
+  'managed-signing-mode-configuration',
   'mainnet-execution-explicitly-disabled',
 ])
 
