@@ -667,6 +667,7 @@ export default function SponsorWalletManager({ activePage = 'sponsor', onNavigat
     const selectedAmount = options.amount || (action === 'withdraw' ? formatSunAsTrx(snapshot?.withdrawableSun || '0') : amount)
     const selectedResource = options.resource || resourceType
     const recipientAddress = action === 'transfer' ? String(options.recipientAddress || transferRecipient).trim() : ownerAddress
+    const target = action === 'transfer' ? recipientAddress : ['stake', 'unstake', 'withdraw'].includes(action) ? wallet.address : ownerAddress
     if (action === 'transfer' && (!tronWeb.isAddress(recipientAddress) || recipientAddress === wallet.address)) {
       notify('error', 'Invalid TRX recipient', 'Enter a different valid TRON Mainnet address.')
       return false
@@ -747,7 +748,7 @@ export default function SponsorWalletManager({ activePage = 'sponsor', onNavigat
         preparedTransactionId: unsignedTransaction.txID,
         operationReference,
         sponsorAddress: wallet.address,
-        receiverAddress: recipientAddress,
+        receiverAddress: target,
         action,
         resourceType: ['topup', 'withdraw', 'transfer'].includes(action) ? 'TRX' : selectedResource,
         stakeEquivalentSun: String(amountSun),
@@ -774,14 +775,14 @@ export default function SponsorWalletManager({ activePage = 'sponsor', onNavigat
         setLastOperationReference(result.solidified || result.operationStatus === 'failed' ? '' : (result.operationReference || operationReference))
         const event = {
           transactionId, operationReference: result.operationReference || operationReference,
-          sponsorAddress: wallet.address, receiverAddress: recipientAddress, action,
+          sponsorAddress: wallet.address, receiverAddress: target, action,
           resourceType: ['topup', 'withdraw', 'transfer'].includes(action) ? 'TRX' : selectedResource,
           stakeEquivalentSun: String(amountSun),
           status: result.solidified ? (action === 'delegate' ? 'solidified-mainnet-verified' : 'solidified-mainnet-confirmed') : result.broadcast ? 'broadcast-pending-verification' : 'signed-not-broadcast',
           blockNumber: result.confirmationBlock || null, createdAt: new Date().toISOString(),
         }
         recordActivity(event)
-        if (action === 'delegate') setLastDelegation(result.solidified || !result.broadcast ? null : event)
+        if (action === 'delegate') setLastDelegation(result.solidified || !result.broadcast ? null : { ...event, receiverAddress: ownerAddress })
       }
       if (!transactionId && result.operationStatus === 'failed') {
         recordActivity({ ...preparedActivity, status: result.resultCode || 'failed' })
