@@ -714,7 +714,7 @@ test('Sponsor local transaction preparation refuses to run while the durable Mai
   }
   let prepareCalls = 0
   const engine = {
-    readiness: () => ({ configured: false, enabled: false, broadcastAvailable: false, clientSigningAvailable: true, ownerAddress: OWNER, sponsorAddress: SPONSOR, feePolicy: {} }),
+    readiness: () => ({ configured: true, enabled: true, broadcastAvailable: true, clientSigningAvailable: true, ownerAddress: OWNER, sponsorAddress: SPONSOR, feePolicy: {} }),
     prepare: async () => { prepareCalls++; return { success: true, transaction: { txID: 'a'.repeat(64) } } },
     submitSigned: async () => { assert.fail('submit must not run while paused') },
     execute: async () => assert.fail('legacy engine must not run'),
@@ -1073,7 +1073,10 @@ test('legacy Sponsor server-signed execution endpoint is permanently disabled', 
   }
   const databaseUrl = 'postgres://test_user:test_password@ep-test.ap-southeast-1.aws.neon.tech/sponsor?sslmode=require'
   const expectedDatabaseIdentitySha256 = sponsorDatabaseConnectionInfo({ DATABASE_URL: databaseUrl }).identityFingerprint
-  const { api } = setup({ database, databaseUrl, expectedDatabaseIdentitySha256, engine })
+  const { api, env } = setup({ database, databaseUrl, expectedDatabaseIdentitySha256, engine, managedSigner: { async signPreparedTransaction({ role, transaction: prepared }) { assert.equal(role, 'sponsor'); assert.equal(prepared.txID, transaction.txID); return { signerAddress: SPONSOR, signedTransaction: { ...prepared, signature: ['b'.repeat(130)] } } } } })
+  env.SPONSOR_WRITES_RELEASE_ENABLED = 'true'
+  env.SPONSOR_TRANSACTION_ENGINE_ENABLED = 'true'
+  env.SPONSOR_MAINNET_BROADCAST_ENABLED = 'true'
   const token = await authenticated(api)
   const intent = await call(api, 'POST', '/api/sponsor/intent', {
     operation: 'delegate', resource: 'ENERGY', amountSun: '1000000',
@@ -1361,7 +1364,7 @@ test('Sponsor submit uses the Render signer and persists its exact payload befor
   }, token)
   assert.equal(intent.status, 201)
   const prepared = await call(api, 'POST', '/api/sponsor/operations/prepare', {
-    intentId: intent.payload.intentId, confirmPhrase: intent.payload.confirmationPhrase,
+    intentId: intent.payload.intentId, autoExecute: true,
   }, token)
   assert.equal(prepared.status, 201)
   const submitted = await call(api, 'POST', '/api/sponsor/operations/submit', { operationReference, autoExecute: true }, token)
