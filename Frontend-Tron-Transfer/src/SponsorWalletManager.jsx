@@ -1,14 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { TronWeb } from 'tronweb'
 import { Activity, ArrowDownUp, CheckCircle2, CircleAlert, FileKey2, LockKeyhole, LogOut, RefreshCw, ShieldCheck, UnlockKeyhole, Wallet } from 'lucide-react'
-import {
-  createSponsorTronWeb, deriveSponsorAccount, getSavedSponsorWalletAddress, hasSavedSponsorWallet,
-  removeSavedSponsorWallet, saveSponsorWalletVault, unlockSponsorWalletVault, migrateSponsorWalletVault, signSponsorTransaction,
-  saveSponsorDeviceWallet, unlockSponsorDeviceWallet, hasSponsorDeviceWallet, removeSponsorDeviceWallet,
-} from './sponsor-wallet-vault.mjs'
 import { planSponsorResourceProvisioning } from './sponsor-resource-planner.mjs'
 import { createManagedWalletAuthClient } from './managed-wallet-auth-client.mjs'
-import { runLocalSignerAcceptance } from './lib/local-signer-acceptance.mjs'
 import './sponsor-wallet.css'
 import WalletDepositPanel from './WalletDepositPanel.jsx'
 
@@ -180,29 +174,9 @@ function CenterToast({ toast, onClose }) {
   </div>
 }
 
-export default function SponsorWalletManager({ activePage = 'sponsor', onNavigate = () => {}, onRequestOwnerLogin = () => {}, workspaceActive = true, ownerAdminPassword: sharedOwnerPassword = '' }) {
+export default function SponsorWalletManager({ activePage = 'sponsor', onNavigate = () => {}, onRequestOwnerLogin = () => {}, workspaceActive = true }) {
   const [wallet, setWallet] = useState(null)
   const [managedSponsorAddress, setManagedSponsorAddress] = useState('')
-  const [vaultSaved, setVaultSaved] = useState(false)
-  const [deviceUnlockReady, setDeviceUnlockReady] = useState(false)
-  const [replacing, setReplacing] = useState(false)
-  const [mode, setMode] = useState('private-key')
-  const [credential, setCredential] = useState('')
-  const [keystorePassword, setKeystorePassword] = useState('')
-  const [vaultPassword, setVaultPassword] = useState('')
-  const [unlockPassword, setUnlockPassword] = useState('')
-  const [legacyVaultPassword, setLegacyVaultPassword] = useState('')
-  const [vaultMigrationRequired, setVaultMigrationRequired] = useState(false)
-  const [authInitialPassword, setAuthInitialPassword] = useState('')
-  const [sponsorSessions, setSponsorSessions] = useState([])
-  const [currentSponsorPassword, setCurrentSponsorPassword] = useState('')
-  const [newSponsorPassword, setNewSponsorPassword] = useState('')
-  const [confirmSponsorPassword, setConfirmSponsorPassword] = useState('')
-  const [authCsrfToken, setAuthCsrfToken] = useState('')
-  const [ownerAdminCsrfToken, setOwnerAdminCsrfToken] = useState('')
-  const refreshCooldownUntil = useRef(0)
-  const sponsorAuth = useMemo(() => createManagedWalletAuthClient({ role: 'sponsor', apiBaseUrl: RESOURCE_API }), [])
-  const ownerAuth = useMemo(() => createManagedWalletAuthClient({ role: 'owner', apiBaseUrl: RESOURCE_API }), [])
   const [saved, setSaved] = useState(null)
   const [ownerAdminReady, setOwnerAdminReady] = useState(false)
   const [amount, setAmount] = useState('10')
@@ -286,16 +260,6 @@ export default function SponsorWalletManager({ activePage = 'sponsor', onNavigat
 
   useEffect(() => () => { if (toastTimer.current) window.clearTimeout(toastTimer.current) }, [])
 
-  useEffect(() => {
-    let active = true
-    void hasSponsorDeviceWallet().then(value => { if (active) setDeviceUnlockReady(value) }).catch(() => { if (active) setDeviceUnlockReady(false) })
-    return () => { active = false }
-  }, [vaultSaved])
-
-  useEffect(() => {
-    if (sharedOwnerPassword && !vaultSaved) window.dispatchEvent(new Event('tron-transfer:sponsor-device-ready'))
-  }, [sharedOwnerPassword, vaultSaved])
-
   // Both workspaces consume the same Owner application session. Sponsor
   // address resolution remains independent and the backend selects its own key.
   useEffect(() => {
@@ -319,7 +283,6 @@ export default function SponsorWalletManager({ activePage = 'sponsor', onNavigat
         setOwnerAdminReady(true)
         setOwnerAdminCsrfToken(ownerSession.csrfToken || '')
         setAuthCsrfToken(sponsorSession.csrfToken || '')
-        setVaultSaved(false)
         setSaved(true)
         setWallet({ address: sponsorSession.address, signerType: 'render-server-sponsor' })
         setSnapshot(null)
@@ -410,7 +373,6 @@ export default function SponsorWalletManager({ activePage = 'sponsor', onNavigat
         return
       }
       setManagedSponsorAddress(session.address)
-      setVaultSaved(false)
       setAuthCsrfToken(session.csrfToken || '')
       if (wallet?.address === session.address) return
       setWallet({ address: session.address, signerType: 'render-server-sponsor' })
@@ -480,58 +442,10 @@ export default function SponsorWalletManager({ activePage = 'sponsor', onNavigat
     } finally { setBusy(false) }
   }
 
-  async function enrollSponsorWallet() {
-    if (busy || String(sharedOwnerPassword || '').length < 8 || authInitialPassword.length < 12) return
-    setBusy(true)
-    try {
-      // One-time bootstrap only: the Owner Admin session already exists and
-      // its password verifier is shared with the independent Sponsor role.
-      const status = await sponsorApiRequest('/api/sponsor/status')
-      const configuredSponsor = typeof status?.sponsorAddress === 'string' ? status.sponsorAddress : ''
-      const configuredOwner = typeof status?.ownerAddress === 'string' ? status.ownerAddress : ''
-      if (!ADDRESS_PATTERN.test(configuredSponsor) || !ADDRESS_PATTERN.test(configuredOwner) || configuredSponsor === configuredOwner) throw new Error('OWNER_SPONSOR_IDENTITY_SEPARATION_REQUIRED')
-      const ownerSession = await ownerAuth.session()
-      if (!ownerSession?.success || ownerSession.address !== configuredOwner) throw new Error('OWNER_ADMIN_SESSION_REQUIRED')
-      const result = await sponsorAuth.enroll(sharedOwnerPassword, '', authInitialPassword)
-      const session = await sponsorAuth.session()
-      if (result?.address !== configuredSponsor || session?.address !== configuredSponsor) {
-        await sponsorAuth.logout().catch(() => {})
-        throw new Error('SPONSOR_ENROLLED_ADDRESS_MISMATCH')
-      }
-      setSaved(true)
-      setManagedSponsorAddress(session.address)
-      setVaultSaved(hasSavedSponsorWallet())
-      setReplacing(false)
-      setWallet(null)
-      setAuthCsrfToken(session.csrfToken || '')
-      setAuthInitialPassword('')
-      setSnapshot(null)
-      recordSecurityEvent(session.address, 'Sponsor role enrolled', 'The existing Sponsor identity was enrolled under the authenticated Owner Admin session.')
-      notify('success', 'Sponsor role enrolled', 'The Sponsor role is now paired with the single Owner Admin login. Import its existing private key into its independent encrypted local vault.')
-    } catch (error) {
-      notify('error', 'Sponsor enrollment failed', error instanceof Error ? error.message : 'Could not enroll the Sponsor account.')
-    } finally { setBusy(false) }
-  }
-
   async function refreshSponsorSessions() {
     if (!wallet?.address) return
     const result = await sponsorAuth.sessions()
     setSponsorSessions(Array.isArray(result.sessions) ? result.sessions : [])
-  }
-
-  async function changeSponsorPassword(event) {
-    event.preventDefault()
-    if (busy || newSponsorPassword.length < 8 || newSponsorPassword !== confirmSponsorPassword) return
-    setBusy(true)
-    try {
-      await ownerAuth.changePassword(currentSponsorPassword, newSponsorPassword)
-      const session = await sponsorAuth.session()
-      setAuthCsrfToken(session.csrfToken || '')
-      setCurrentSponsorPassword(''); setNewSponsorPassword(''); setConfirmSponsorPassword('')
-      await refreshSponsorSessions()
-      notify('success', 'Sponsor password changed', 'All previous Sponsor sessions were revoked and this browser received a fresh session.')
-    } catch (error) { notify('error', 'Sponsor password change failed', error instanceof Error ? error.message : 'Could not change the Sponsor password.') }
-    finally { setBusy(false) }
   }
 
   async function revokeSponsorSession(sessionId) {
@@ -747,99 +661,6 @@ export default function SponsorWalletManager({ activePage = 'sponsor', onNavigat
     return () => window.clearInterval(timer)
   }, [wallet, workspaceActive, refresh])
 
-  async function importWallet() {
-    if (!managedSponsorAddress || busy) return
-    setBusy(true)
-    try {
-      const ownerSession = await ownerAuth.session()
-      if (!ownerSession?.success || !ADDRESS_PATTERN.test(String(ownerSession.address || ''))) throw new Error('OWNER_ADMIN_SESSION_REQUIRED')
-      const sponsorSession = await sponsorAuth.session()
-      if (sponsorSession?.address !== managedSponsorAddress) throw new Error('SPONSOR_SESSION_REQUIRED')
-      const account = await deriveSponsorAccount({ mode, value: credential, secretPassword: keystorePassword })
-      if (account.address === ownerAddress || account.address !== managedSponsorAddress) {
-        throw new Error('Imported Sponsor Wallet must match the authenticated independent Sponsor Mainnet account.')
-      }
-      const localVaultPassword = sharedOwnerPassword || globalThis.crypto?.randomUUID?.() || Array.from(crypto.getRandomValues(new Uint8Array(32)), b => b.toString(16).padStart(2, '0')).join('')
-      await saveSponsorWalletVault(account, localVaultPassword)
-      await saveSponsorDeviceWallet(account).catch(() => {})
-      setDeviceUnlockReady(await hasSponsorDeviceWallet())
-      window.dispatchEvent(new Event('tron-transfer:sponsor-device-ready'))
-      setWallet(account)
-      setVaultSaved(true)
-      setDeviceUnlockReady(await hasSponsorDeviceWallet())
-      setReplacing(false)
-      setCredential(''); setKeystorePassword(''); setVaultPassword('')
-      window.dispatchEvent(new Event('tron-transfer:sponsor-device-ready'))
-      recordSecurityEvent(account.address, 'Sponsor Wallet imported', 'Existing Sponsor credentials encrypted in this browser; the Resource API received no private key.')
-      notify('success', 'Sponsor Wallet imported', 'Independent Mainnet address verified: ' + account.address)
-    } catch (error) {
-      notify('error', 'Sponsor Wallet import failed', error instanceof Error ? error.message : 'Unable to import the Sponsor Wallet.')
-    } finally { setBusy(false) }
-  }
-
-  async function unlockWallet() {
-    if (!managedSponsorAddress || busy) return
-    setBusy(true)
-    try {
-      const ownerSession = await ownerAuth.session()
-      if (!ownerSession?.success || !ADDRESS_PATTERN.test(String(ownerSession.address || ''))) throw new Error('OWNER_ADMIN_SESSION_REQUIRED')
-      const session = await sponsorAuth.session()
-      if (session?.address !== managedSponsorAddress) throw new Error('SPONSOR_SESSION_REQUIRED')
-      let account
-      try {
-        account = await hasSponsorDeviceWallet()
-          ? await unlockSponsorDeviceWallet()
-          : vaultMigrationRequired
-            ? await migrateSponsorWalletVault(legacyVaultPassword, unlockPassword)
-            : await unlockSponsorWalletVault(unlockPassword)
-      } catch (error) {
-        if (!vaultMigrationRequired) {
-          setVaultMigrationRequired(true)
-          throw new Error('This saved Sponsor vault uses an older password. Enter its previous vault password once to migrate it to your Owner Admin password.')
-        }
-        throw error
-      }
-      if (account.address === ownerAddress || account.address !== managedSponsorAddress) {
-        throw new Error('Saved Sponsor Wallet does not match the authenticated independent Sponsor account.')
-      }
-      await saveSponsorDeviceWallet(account).catch(() => {})
-      setWallet(account)
-      setUnlockPassword('')
-      setLegacyVaultPassword('')
-      setVaultMigrationRequired(false)
-      setAuthCsrfToken(session.csrfToken || '')
-      setSnapshot(null)
-      setWalletTransactions([])
-      setWalletTransactionsAvailable(false)
-      setWalletTokenTransfers([])
-      setWalletTokenTransfersAvailable(false)
-      recordSecurityEvent(account.address, 'Sponsor Wallet unlocked', 'Encrypted local vault unlocked after separate Sponsor session authentication.')
-      notify('success', 'Sponsor Wallet unlocked', account.address)
-    } catch (error) {
-      notify('error', 'Sponsor Wallet unlock failed', error instanceof Error ? error.message : 'Unable to unlock the Sponsor Wallet.')
-    } finally { setBusy(false) }
-  }
-
-  function beginReplace() {
-    if (!managedSponsorAddress) return
-    recordSecurityEvent(wallet?.address || managedSponsorAddress, 'Sponsor Wallet replacement started', 'Existing encrypted vault retained until replacement import succeeds.')
-    setWallet(null)
-    setSnapshot(null)
-    setReplacing(true)
-    setMode('private-key')
-    setCredential(''); setKeystorePassword(''); setVaultPassword(''); setUnlockPassword('')
-  }
-
-  function removeVault() {
-    if (!window.confirm('Remove the encrypted Sponsor Wallet backup from this browser? This does not affect the on-chain wallet. Keep your own recovery backup.')) return
-    try { removeSavedSponsorWallet(); void removeSponsorDeviceWallet().catch(() => {}) }
-    catch (error) { notify('error', 'Could not remove local backup', error instanceof Error ? error.message : 'Browser storage is unavailable.'); return }
-    recordSecurityEvent(managedSponsorAddress || getSavedSponsorWalletAddress(), 'Sponsor Wallet backup removed', 'Encrypted local vault removed; on-chain funds were not changed.')
-    setVaultSaved(false); setDeviceUnlockReady(false); setReplacing(true); setWallet(null)
-    setUnlockPassword(''); setCredential(''); setKeystorePassword(''); setVaultPassword('')
-    notify('success', 'Local Sponsor backup removed', 'No on-chain account or funds were changed.')
-  }
-
   const lockWallet = useCallback((reason = 'manual') => {
     const address = wallet?.address || managedSponsorAddress
     if (address) recordSecurityEvent(address, 'Sponsor workspace signed out', 'The shared application session was ended; no local signing key is held in this browser.')
@@ -847,15 +668,7 @@ export default function SponsorWalletManager({ activePage = 'sponsor', onNavigat
     setOwnerAdminCsrfToken('')
     setAuthCsrfToken('')
     setManagedSponsorAddress('')
-    setCurrentSponsorPassword('')
-    setNewSponsorPassword('')
-    setConfirmSponsorPassword('')
-    setCredential('')
-    setKeystorePassword('')
-    setVaultPassword('')
-    setUnlockPassword('')
     setWallet(null)
-    setVaultSaved(false)
     setReplacing(false)
     setSaved(true)
     setSnapshot(null)
@@ -882,346 +695,7 @@ export default function SponsorWalletManager({ activePage = 'sponsor', onNavigat
     return () => window.removeEventListener('tron-transfer:owner-session-ended', onOwnerSessionEnded)
   }, [wallet?.address, lockWallet])
 
-  useEffect(() => {
-    if (workspaceActive) return
-    // Workspace navigation is not logout: retain paired sessions and unlocked signers in memory.
-    setCurrentSponsorPassword('')
-    setNewSponsorPassword('')
-    setConfirmSponsorPassword('')
-    setCredential('')
-    setKeystorePassword('')
-    setVaultPassword('')
-    setUnlockPassword('')
-  }, [workspaceActive])
 
-
-
-  function logoutWallet() { lockWallet('manual') }
-
-  async function submitResourceTransaction(action, options = {}) {
-    if (!wallet || !tronWeb || busy) return
-    if (sponsorApiStatus?.transactionExecutionAvailable !== true) { notify('error', 'Sponsor execution is not ready', 'Sponsor execution requires the released ledger control, approved database identity, verified durability, enrolled local signer and explicit Mainnet release configuration. No transaction was sent.'); return }
-    const selectedAmount = options.amount || (action === 'withdraw' ? formatSunAsTrx(snapshot?.withdrawableSun || '0') : amount)
-    const selectedResource = options.resource || resourceType
-    const recipientAddress = action === 'transfer' ? String(options.recipientAddress || transferRecipient).trim() : ownerAddress
-    if (action === 'transfer' && (!tronWeb.isAddress(recipientAddress) || recipientAddress === wallet.address)) { notify('error', 'Invalid TRX recipient', 'Enter a different valid TRON Mainnet address.'); return }
-    let amountSun
-    try { amountSun = parseTrx(selectedAmount) } catch (error) { notify('error', 'Invalid resource amount', error.message); return false }
-    if (['stake', 'delegate', 'undelegate', 'unstake'].includes(action) && amountSun < SUN) { notify('error', 'Minimum resource amount', 'Use at least 1 TRX for staking or resource delegation.'); return }
-    const available = BigInt(snapshot?.trxSun || '0')
-    let protectedReserveSun
-    try { protectedReserveSun = BigInt(parseTrx(String(sponsorApiStatus?.feePolicy?.protectedReserveTrx || '2'))) }
-    catch { notify('error', 'Invalid Sponsor reserve policy', 'The Resource API returned an invalid protected TRX reserve. No transaction was sent.'); return }
-    const requiredLiquidSun = (['stake', 'topup', 'transfer'].includes(action) ? BigInt(amountSun) : 0n) + protectedReserveSun
-    if (available < requiredLiquidSun) {
-      notify('error', 'Insufficient protected TRX reserve', 'The Sponsor Wallet must retain the configured liquid reserve in addition to the requested stake or delegation fee.'); return
-    }
-    if (action === 'delegate') {
-      const maxDelegatable = BigInt(selectedResource === 'ENERGY' ? snapshot?.maxEnergyDelegatableSun || '0' : snapshot?.maxBandwidthDelegatableSun || '0')
-      if (BigInt(amountSun) > maxDelegatable) { notify('error', 'Insufficient delegatable stake', 'The requested resource amount exceeds the Sponsor Wallet\'s confirmed Stake 2.0 delegation ceiling.'); return }
-    }
-    const verb = ({ stake: 'stake', topup: 'top up', transfer: 'send TRX', delegate: 'delegate', undelegate: 'reclaim delegation', unstake: 'initiate unstaking', withdraw: 'withdraw matured TRX' })[action] || action
-    const target = action === 'transfer' ? recipientAddress : ['stake', 'unstake', 'withdraw'].includes(action) ? wallet.address : ownerAddress
-    const prompt = action === 'stake'
-      ? `Stake ${selectedAmount} TRX for ${selectedResource} in Sponsor Wallet ${wallet.address}?`
-      : action === 'topup'
-        ? `Send ${selectedAmount} TRX from Sponsor Wallet ${wallet.address} to the existing Owner Wallet ${ownerAddress}? This is a real Mainnet TRX transfer.`
-        : action === 'transfer'
-          ? `Send ${selectedAmount} TRX from Sponsor Wallet ${wallet.address} to ${recipientAddress}? This is an arbitrary-recipient native TRX Mainnet transfer.`
-        : action === 'delegate'
-          ? `Delegate ${selectedAmount} TRX-equivalent of ${selectedResource} from Sponsor Wallet ${wallet.address} to Owner Wallet ${ownerAddress}?`
-          : action === 'undelegate'
-            ? `Reclaim ${selectedAmount} TRX-equivalent of ${selectedResource} delegation from Owner Wallet ${ownerAddress} to Sponsor Wallet ${wallet.address}?`
-            : action === 'unstake'
-              ? `Initiate Stake 2.0 unfreezing of ${selectedAmount} TRX for ${selectedResource} in Sponsor Wallet ${wallet.address}? The TRX will remain locked for the current Mainnet unfreeze delay (normally 14 days) before it can be withdrawn.`
-              : `Withdraw all currently matured Stake 2.0 TRX (${selectedAmount}) to Sponsor Wallet ${wallet.address}?`
-    const acceptedForPreparation = await requestSponsorConfirmation({
-      title: 'Review Sponsor Mainnet operation',
-      confirmLabel: 'Continue to prepare unsigned intent',
-      message: `${prompt}
-
-This request is sent to the authenticated TRON Transfer Resource API. The Resource API prepares the exact unsigned Mainnet transaction. The imported Sponsor vault must sign it locally; the API must verify the Sponsor signer and permission, persist the signed payload before a single broadcast, and reconcile a solidified receipt. Mainnet execution is gated by the current production ledger, durability, resource and write-control checks. The API will reject this request unless every required gate is currently satisfied.`,
-    })
-    if (!acceptedForPreparation) return
-    setBusy(true)
-    try {
-      const idempotencyKey = createIdempotencyKey()
-      const intent = await sponsorApiRequest('/api/sponsor/intent', {
-        method: 'POST', csrfToken: authCsrfToken,
-        body: { operation: action, resource: ['topup', 'withdraw', 'transfer'].includes(action) ? 'TRX' : selectedResource, amountSun: String(amountSun), idempotencyKey, ...(action === 'transfer' ? { recipientAddress } : {}) },
-      })
-      if (typeof intent.message !== 'string' || typeof intent.intentId !== 'string') throw new Error('Sponsor API returned an invalid transaction intent.')
-      const acceptedIntent = await requestSponsorConfirmation({
-        title: 'Confirm exact Sponsor operation',
-        confirmLabel: 'Prepare exact unsigned transaction',
-        message: 'Confirm this exact Sponsor operation?\\n\\n' + intent.message + '\\n\\nThe Resource API will prepare and persist one unsigned transaction. The imported Sponsor Wallet will sign locally; the API will verify the signer and persist the transaction ID before broadcasting.',
-      })
-      if (!acceptedIntent) return
-      const prepared = await sponsorApiRequest('/api/sponsor/operations/prepare', {
-        method: 'POST', csrfToken: authCsrfToken,
-        body: { intentId: intent.intentId, confirmPhrase: intent.confirmationPhrase },
-      })
-      const unsignedTransaction = prepared?.unsignedTransaction
-      const feePolicy = prepared?.feePolicy
-      const requiredBandwidthFeeSun = String(feePolicy?.requiredBandwidthFeeSun ?? '')
-      const feeReserveSun = String(feePolicy?.reserveSun ?? '')
-      if (!/^(?:0|[1-9][0-9]*)$/.test(requiredBandwidthFeeSun) || !/^[1-9][0-9]*$/.test(feeReserveSun)) {
-        throw new Error('Sponsor API did not return a valid live Bandwidth fee estimate and protected reserve. No signature was requested.')
-      }
-      if (!unsignedTransaction?.txID || !/^[0-9a-f]{64}$/i.test(unsignedTransaction.txID)
-        || typeof unsignedTransaction.raw_data_hex !== 'string'
-        || prepared.sponsorAddress !== wallet.address || prepared.ownerAddress !== recipientAddress
-        || prepared.operation !== action || prepared.resource !== (['topup', 'withdraw', 'transfer'].includes(action) ? 'TRX' : selectedResource)
-        || prepared.amountSun !== String(amountSun)
-        || !Array.isArray(unsignedTransaction.raw_data?.contract) || unsignedTransaction.raw_data.contract.length !== 1) {
-        throw new Error('Sponsor API returned an invalid or mismatched unsigned Mainnet transaction. No signature was requested.')
-      }
-      setLastOperationReference(idempotencyKey)
-      const preparedActivity = {
-        transactionId: '', preparedTransactionId: unsignedTransaction.txID, operationReference: idempotencyKey,
-        sponsorAddress: wallet.address, receiverAddress: target, action,
-        resourceType: ['topup', 'withdraw', 'transfer'].includes(action) ? 'TRX' : selectedResource,
-        stakeEquivalentSun: String(amountSun), status: 'prepared-awaiting-local-signature',
-        createdAt: new Date().toISOString(),
-      }
-      recordActivity(preparedActivity)
-      const expiration = Number(unsignedTransaction.raw_data?.expiration || 0)
-      if (!Number.isSafeInteger(expiration) || expiration <= Date.now() + 5_000) {
-        throw new Error('Prepared Sponsor transaction is too close to expiration. Refresh resources and prepare a new operation.')
-      }
-      const latestSponsorStatus = await sponsorApiRequest('/api/sponsor/status')
-      setSponsorApiStatus(latestSponsorStatus)
-      const renderServerSigning = latestSponsorStatus?.signingMode === 'render-server' && latestSponsorStatus?.renderSigningReady === true
-      if (!renderServerSigning) {
-        throw new Error('The Render-managed Sponsor signer is not ready. Browser-local signing is disabled; no signature or broadcast was attempted.')
-      }
-      const approvedLocalSigning = await requestSponsorConfirmation({
-        title: 'Review exact unsigned Mainnet transaction',
-        confirmLabel: 'Continue with Render-managed Sponsor signing',
-        message: 'Review the exact unsigned Mainnet transaction before ' + ('Render-managed server-side signing') + '.\\n\\nOperation: ' + action
-          + '\\nSponsor: ' + wallet.address + '\\nRecipient: ' + recipientAddress + '\\nTransaction ID: ' + unsignedTransaction.txID
-          + '\\nEstimated Bandwidth fee: ' + formatSunAsTrx(requiredBandwidthFeeSun) + ' TRX'
-          + '\\nProtected liquid reserve: ' + formatSunAsTrx(feeReserveSun) + ' TRX'
-          + '\\nExpires: ' + new Date(expiration).toLocaleString()
-          + '\\n\\nThe fee estimate uses the current Mainnet Bandwidth price and transaction size. The API rechecks live balance, reserve and fee before its single broadcast attempt. ' + (serverKmsSigning ? 'The Resource API uses the separately provisioned Sponsor KMS key and verifies its public-key address before signing.' : 'Only the imported local Sponsor Wallet signs this transaction.'),
-      })
-      if (!approvedLocalSigning) {
-        try {
-          await sponsorApiRequest('/api/sponsor/operations/cancel', {
-            method: 'POST', csrfToken: authCsrfToken, body: { operationReference: idempotencyKey },
-          })
-          recordActivity({ ...preparedActivity, status: 'cancelled-before-signing' })
-          setLastOperationReference('')
-        } catch {
-          notify('warning', 'Unsigned Sponsor reservation remains open', 'The cancellation request could not reach the Resource API. Reconcile this operation after reconnecting; it will expire automatically.')
-        }
-        throw new Error('Sponsor signing cancelled. No signature or broadcast was attempted.')
-      }
-      const signedTransaction = null
-      const result = await sponsorApiRequest('/api/sponsor/operations/submit', {
-        method: 'POST', csrfToken: authCsrfToken,
-        body: { operationReference: idempotencyKey, ...(signedTransaction ? { signedTransaction } : {}) },
-      })
-      const transactionId = typeof result.transactionId === 'string' ? result.transactionId : ''
-      if (transactionId) {
-        setLastTx(transactionId)
-        recordSecurityEvent(wallet.address, 'Sponsor transaction submitted by Resource API', action + ' ' + (['topup', 'withdraw'].includes(action) ? 'TRX' : selectedResource) + ' · ' + transactionId)
-        const operationReference = result.operationReference || idempotencyKey
-        setLastOperationReference(result.solidified || result.operationStatus === 'failed' ? '' : operationReference)
-        const event = {
-          transactionId, operationReference, sponsorAddress: wallet.address, receiverAddress: target, action,
-          resourceType: ['topup', 'withdraw', 'transfer'].includes(action) ? 'TRX' : selectedResource, stakeEquivalentSun: String(amountSun),
-          status: result.solidified ? (action === 'delegate' ? 'solidified-mainnet-verified' : 'solidified-mainnet-confirmed') : result.broadcast ? 'broadcast-pending-verification' : 'signed-not-broadcast',
-          blockNumber: result.confirmationBlock || null, createdAt: new Date().toISOString(),
-        }
-        recordActivity(event)
-        if (action === 'delegate') setLastDelegation(result.solidified || !result.broadcast ? null : event)
-      }
-      if (!transactionId && result.operationStatus === 'failed') {
-        recordActivity({ ...preparedActivity, status: result.resultCode || 'failed' })
-        setLastOperationReference('')
-      }
-      if (result.success && result.solidified) {
-        notify('success', `${verb[0].toUpperCase() + verb.slice(1)} confirmed on Mainnet`, `Solidified transaction: ${transactionId}`)
-      } else if (result.broadcast || result.operationStatus === 'broadcast-unknown') {
-        if (action === 'delegate') setLastDelegation({
-          transactionId, operationReference: result.operationReference || idempotencyKey, sponsorAddress: wallet.address, receiverAddress: ownerAddress,
-          action, resourceType: selectedResource, stakeEquivalentSun: String(amountSun),
-          status: 'broadcast-pending-verification', createdAt: new Date().toISOString(),
-        })
-        notify('info', 'Sponsor transaction awaiting solidification', `Transaction ID: ${transactionId || 'pending reconciliation'}. Do not submit it again; reconcile the existing operation.`)
-      } else {
-        throw new Error(result.resultCode || result.error || 'Sponsor transaction was not broadcast.')
-      }
-      await refresh({ quiet: true })
-      return result.success === true && result.solidified === true
-    } catch (error) {
-      notify('error', 'Sponsor Resource API operation failed', error instanceof Error ? error.message : 'The Sponsor transaction was not completed.')
-      return false
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  async function runResourceAutomation(resource) {
-    if (!wallet || !tronWeb || busy) return
-    if (!snapshot?.checkedAt) { notify('info', 'Live resource snapshot required', 'Refresh Sponsor and Owner Mainnet resources before provisioning.'); return }
-    const checkedAt = Date.parse(snapshot.checkedAt)
-    if (!Number.isFinite(checkedAt) || Date.now() - checkedAt > 90_000) {
-      await refresh({ quiet: true })
-      notify('info', 'Resource snapshot refreshed', 'Review the new live snapshot, then run the provisioning check again. No transaction was sent.')
-      return
-    }
-    if (sponsorApiStatus?.transactionExecutionAvailable !== true) {
-      notify('error', 'Sponsor execution is not ready', 'Sponsor execution requires the released ledger control, approved database identity, verified durability, enrolled local signer and explicit Mainnet release configuration. No transaction was sent.')
-      return
-    }
-    try {
-      const protectedReserveSun = parseTrx(String(sponsorApiStatus?.feePolicy?.protectedReserveTrx || '2'))
-      const target = resource === 'ENERGY' ? energyTarget : bandwidthTarget
-      const ownerAvailable = resource === 'ENERGY' ? snapshot.ownerEnergyAvailable : snapshot.ownerBandwidthAvailable
-      const maxDelegatableSun = resource === 'ENERGY' ? snapshot.maxEnergyDelegatableSun : snapshot.maxBandwidthDelegatableSun
-      const plan = planSponsorResourceProvisioning({
-        resource,
-        target,
-        ownerAvailable: String(Math.max(0, Math.floor(Number(ownerAvailable || 0)))),
-        maxDelegatableSun: String(maxDelegatableSun || '0'),
-        sponsorBalanceSun: String(snapshot.trxSun || '0'),
-        protectedReserveSun: String(protectedReserveSun),
-        network: {
-          totalEnergyLimit: snapshot.totalEnergyLimit,
-          totalEnergyWeight: snapshot.totalEnergyWeight,
-          totalNetLimit: snapshot.totalNetLimit,
-          totalNetWeight: snapshot.totalNetWeight,
-        },
-        stakingEnabled: sponsorApiStatus?.stakingPolicy?.enabled === true,
-      })
-      if (plan.reason === 'target-met') {
-        notify('success', resource + ' target already met', 'The latest live Owner resource snapshot meets the configured target. No transaction is needed.')
-        return
-      }
-      if (!plan.ready || !plan.action || !plan.amountSun) {
-        notify('error', 'Resource provisioning blocked', plan.message || ('No safe ' + resource + ' action is available: ' + plan.reason + '. No transaction was sent.'))
-        return
-      }
-      const amountTrx = formatSunAsTrx(plan.amountSun)
-      const explanation = plan.action === 'stake'
-        ? 'This is the incremental Stake 2.0 amount after accounting for current Sponsor delegation capacity. After solidification, refresh live resources and run the check again before delegating.'
-        : 'Existing confirmed Sponsor stake can cover the estimated resource deficit. This will delegate the calculated amount to the Owner Wallet.'
-      if (!window.confirm('Provision Owner ' + resource + ' target?\n\nNext action: ' + plan.action.toUpperCase() + ' ' + amountTrx + ' TRX-equivalent.\nEstimated resource deficit: ' + Number(plan.deficit).toLocaleString() + '.\n\n' + explanation + '\n\nThis still requires the separate exact-intent Sponsor signature and confirmation.')) return
-      const confirmed = await submitResourceTransaction(plan.action, { amount: amountTrx, resource })
-      if (confirmed && plan.action === 'stake') {
-        notify('info', 'Stake confirmed — delegation is next', 'The stake transaction is solidified. Run the provisioning check again after the refreshed Mainnet resource snapshot; the app will not assume the new capacity before verifying it.')
-      } else if (confirmed && plan.action === 'delegate') {
-        notify('success', 'Owner resource delegation confirmed', 'The Sponsor delegation is solidified. Refresh Owner resource state before starting deployment or another contract write.')
-      }
-    } catch (error) {
-      notify('error', 'Resource planning failed closed', error instanceof Error ? error.message : 'Could not prepare a safe Mainnet resource action.')
-    }
-  }
-
-  async function cancelLastPreparedOperation() {
-    if (!wallet || !lastOperationReference || busy) return
-    const local = activity.find((item) => item.operationReference === lastOperationReference)
-    if (local?.status !== 'prepared-awaiting-local-signature') return
-    setBusy(true)
-    try {
-      await sponsorApiRequest('/api/sponsor/operations/cancel', {
-        method: 'POST', csrfToken: authCsrfToken, body: { operationReference: lastOperationReference },
-      })
-      recordActivity({ ...local, status: 'cancelled-before-signing' })
-      setLastOperationReference('')
-      notify('success', 'Unsigned Sponsor reservation cancelled', 'No Sponsor signature or broadcast was submitted.')
-    } catch (error) {
-      notify('error', 'Sponsor cancellation unavailable', error instanceof Error ? error.message : 'The unsigned reservation could not be cancelled.')
-    } finally { setBusy(false) }
-  }
-
-  async function reconcileLastSponsorOperation() {
-    if (!wallet || !tronWeb || !lastOperationReference || busy) return
-    const local = activity.find((item) => item.operationReference === lastOperationReference)
-    setBusy(true)
-    try {
-      const result = await sponsorApiRequest('/api/sponsor/operations/' + encodeURIComponent(lastOperationReference))
-      const operation = result.operation || {}
-      if (operation.status === 'confirmed') {
-        const confirmed = {
-          ...(local || {}),
-          transactionId: operation.transaction_id || local?.transactionId || '',
-          operationReference: lastOperationReference,
-          sponsorAddress: operation.sponsor_address || wallet.address,
-          receiverAddress: ['stake', 'unstake', 'withdraw'].includes(operation.operation) ? (operation.sponsor_address || wallet.address) : (operation.recipient_address || operation.owner_address || ownerAddress),
-          action: operation.operation || local?.action,
-          resourceType: operation.resource || local?.resourceType,
-          stakeEquivalentSun: operation.amount_sun || local?.stakeEquivalentSun,
-          status: operation.operation === 'delegate' ? 'solidified-mainnet-verified' : 'solidified-mainnet-confirmed',
-          blockNumber: operation.confirmation_block || null,
-          verifiedAt: new Date().toISOString(),
-        }
-        recordActivity(confirmed)
-        setLastDelegation(null)
-        setLastOperationReference('')
-        notify('success', 'Sponsor operation reconciled', 'The existing transaction is confirmed in solidified TRON Mainnet state.')
-        await refresh({ quiet: true })
-      } else if (operation.status === 'failed') {
-        recordActivity({
-          ...(local || {}), transactionId: operation.transaction_id || local?.transactionId || '',
-          operationReference: lastOperationReference, status: operation.result_code || 'failed',
-        })
-        setLastOperationReference('')
-        notify('info', 'Sponsor operation closed', 'The ledger reports ' + String(operation.result_code || 'failed') + '. No replacement transaction was created.')
-      } else {
-        if (['signed-not-broadcast', 'broadcast-unknown'].includes(operation.status)) {
-          recordActivity({
-            ...(local || {}), transactionId: operation.transaction_id || local?.transactionId || '',
-            operationReference: lastOperationReference, status: operation.status,
-          })
-        }
-        notify('info', 'Sponsor operation still pending', 'Ledger status: ' + String(operation.status || 'unknown') + '. Do not create a replacement operation.')
-      }
-    } catch (error) {
-      notify('error', 'Sponsor reconciliation unavailable', error instanceof Error ? error.message : 'Could not reconcile the saved Sponsor operation.')
-    } finally { setBusy(false) }
-  }
-
-  async function verifyLastDelegation() {
-    if (!lastDelegation || !wallet || !tronWeb || busy) return
-    setBusy(true)
-    try {
-      const payload = await sponsorApiRequest('/api/tron/sponsorship/resource-delegations/verify-wallet', {
-        method: 'POST', csrfToken: authCsrfToken,
-        body: {
-          network: 'mainnet', transactionId: lastDelegation.transactionId,
-          sponsorAddress: lastDelegation.sponsorAddress, receiverAddress: lastDelegation.receiverAddress,
-          resourceType: lastDelegation.resourceType, stakeEquivalentSun: lastDelegation.stakeEquivalentSun,
-        },
-      })
-      if (payload.verified !== true || payload.persistence?.persisted !== true) {
-        const detail = payload.message || payload.resultCode || payload.error || 'The delegation is not yet confirmed in solidified Mainnet state.'
-        recordActivity({ ...lastDelegation, status: 'verification-pending', verificationMessage: detail })
-        notify('info', 'Mainnet verification pending', detail)
-        return
-      }
-      const verified = { ...lastDelegation, status: 'solidified-mainnet-verified', blockNumber: payload.blockNumber, verifiedAt: new Date().toISOString() }
-      recordActivity(verified)
-      recordSecurityEvent(wallet.address, 'Delegation verified', 'Solidified Mainnet block ' + payload.blockNumber + ' verified by the Tron Transfer Resource API.')
-      setLastDelegation(null)
-      notify('success', 'Delegation independently verified', 'Solidified Mainnet block ' + payload.blockNumber + '; verified record persisted in the Sponsor ledger.')
-      await refresh({ quiet: true })
-    } catch (error) {
-      notify('error', 'Mainnet verification unavailable', error instanceof Error ? error.message : 'Could not reach the Sponsor Resource API.')
-    } finally { setBusy(false) }
-  }
-
-  const energyAvailable = Math.max(0, (snapshot?.energyLimit || 0) - (snapshot?.energyUsed || 0))
-  const energyTargetValid = /^[1-9][0-9]{0,14}$/.test(energyTarget) && Number.isSafeInteger(Number(energyTarget))
-  const bandwidthTargetValid = /^[1-9][0-9]{0,14}$/.test(bandwidthTarget) && Number.isSafeInteger(Number(bandwidthTarget))
-  const ownerEnergyDeficit = energyTargetValid ? Math.max(0, Number(energyTarget) - (snapshot?.ownerEnergyAvailable || 0)) : 0
-  const ownerBandwidthDeficit = bandwidthTargetValid ? Math.max(0, Number(bandwidthTarget) - (snapshot?.ownerBandwidthAvailable || 0)) : 0
-  const energyStakeEstimate = estimateStakeSun('ENERGY', ownerEnergyDeficit, snapshot)
-  const bandwidthStakeEstimate = estimateStakeSun('BANDWIDTH', ownerBandwidthDeficit, snapshot)
-  const bandwidthAvailable = Math.max(0, (snapshot?.netLimit || 0) - (snapshot?.netUsed || 0))
-  const freeBandwidthAvailable = Math.max(0, (snapshot?.freeNetLimit || 0) - (snapshot?.freeNetUsed || 0))
 
   useEffect(() => {
     if (!wallet || !snapshot || !energyTargetValid || !bandwidthTargetValid) return
@@ -1294,46 +768,18 @@ This request is sent to the authenticated TRON Transfer Resource API. The Resour
       </section>}
     </section>}
 
-    {activePage === 'sponsor' && !wallet && !managedSponsorAddress && <section className="sponsor-card sponsor-unlock-card">
-      <div className="sponsor-card-heading"><LockKeyhole/><div><h3>Sponsor Workspace</h3><p>One Owner Admin sign-in authorizes both workspaces and establishes the paired Sponsor role session.</p></div></div>
-      {saved === null ? <p className="sponsor-warning">Sponsor enrollment status could not be verified. Refresh the Sponsor workspace before proceeding.</p> : saved === false ? <>
-        <p className="sponsor-muted">The existing Sponsor identity needs one-time enrollment. This is a setup control, not a second login. Authenticate once through Owner Admin first.</p>
-        {!sharedOwnerPassword
-          ? <div className="sponsor-actions"><button type="button" className="sponsor-primary" disabled={busy} onClick={onRequestOwnerLogin}>Sign in with Owner Admin</button></div>
-          : <>
-            <label className="sponsor-field">One-time Sponsor enrollment secret<input type="password" value={authInitialPassword} onChange={event => setAuthInitialPassword(event.target.value)} autoComplete="off" minLength={12}/><small>Used only to bootstrap the already-configured Sponsor role. It is not a Sponsor login password and is not requested for normal access.</small></label>
-            <div className="sponsor-actions"><button type="button" className="sponsor-primary" disabled={busy || authInitialPassword.length < 12} onClick={() => void enrollSponsorWallet()}>{busy ? 'Enrolling…' : 'Enroll existing Sponsor role'}</button></div>
-          </>}
-      </> : <>
-        <p className="sponsor-muted">The The Sponsor backend identity is configured. Sign in once to the application; the Sponsor workspace will use the Render-managed Sponsor signer.</p>
-        <div className="sponsor-actions"><button type="button" className="sponsor-primary" disabled={busy} onClick={onRequestOwnerLogin}>Open Owner Admin sign-in</button></div>
-      </>}
-      <p className="sponsor-security-note"><ShieldCheck/> One application login authorizes both workspaces. Owner and Sponsor private keys remain separate backend-only Render secrets. The initiating operation is the authorization; backend policy and execution gates still apply.</p>
+    {activePage === 'sponsor' && !wallet && <section className="sponsor-card sponsor-unlock-card">
+      <div className="sponsor-card-heading"><LockKeyhole/><div><h3>Single application session</h3><p>{saved === false ? 'The configured Sponsor backend identity is not enrolled in Neon yet.' : 'Sign in once to access both workspaces.'}</p></div></div>
+      {saved === false
+        ? <p className="sponsor-warning">No separate Sponsor password or browser wallet import is supported. The existing Sponsor public address and Render private-key secret must be configured and verified on the backend before this workspace can execute operations.</p>
+        : <p className="sponsor-muted">The Owner and Sponsor workspaces share one authenticated application session. The Render backend selects the correct independent signer for each operation.</p>}
+      <div className="sponsor-actions"><button type="button" className="sponsor-primary" disabled={busy} onClick={onRequestOwnerLogin}>Sign in to application</button></div>
     </section>}
-    {activePage === 'sponsor' && managedSponsorAddress && !wallet && (!vaultSaved || replacing) && <section className="sponsor-card">
-      <div className="sponsor-card-heading"><Wallet/><div><h3>Import existing Sponsor Wallet</h3><p>Import only the existing Sponsor account that matches the authenticated Sponsor address. No Create Wallet flow.</p></div></div>
-      <p className="sponsor-muted">Authenticated Sponsor address: <b>{managedSponsorAddress}</b></p>
-      <div className="sponsor-import-tabs">{[['private-key','Private key'],['keystore','V3 Keystore JSON'],['mnemonic','Mnemonic phrase']].map(([id,label]) => <button key={id} type="button" className={mode === id ? 'active' : ''} onClick={() => {setMode(id);setCredential('')}}>{label}</button>)}</div>
-      {mode === 'keystore' ? <label className="sponsor-field">Keystore JSON<input type="file" accept=".json,application/json" onChange={async event => {const file=event.target.files?.[0];if(file){try{setCredential(await file.text())}catch{notify('error','Keystore read failed','Could not read the selected file.')}}}}/><small>Standard V3-compatible keystore JSON.</small></label> : <label className="sponsor-field">{mode === 'private-key' ? 'Sponsor private key' : 'Sponsor recovery mnemonic'}<textarea value={credential} onChange={event => setCredential(event.target.value)} rows={mode === 'mnemonic' ? 3 : 2} autoComplete="off" spellCheck="false"/></label>}
-      {mode === 'keystore' && <label className="sponsor-field">Keystore password<input type="password" value={keystorePassword} onChange={event => setKeystorePassword(event.target.value)} autoComplete="off"/></label>}
-      <div className="sponsor-actions"><button type="button" className="sponsor-primary" disabled={busy || !credential.trim()} onClick={() => void importWallet()}>{busy ? 'Encrypting…' : 'Import & encrypt Sponsor Wallet'}</button>{replacing && <button type="button" className="sponsor-secondary" onClick={() => {setReplacing(false);setVaultSaved(hasSavedSponsorWallet());setCredential('');setVaultPassword('')}}>Cancel replacement</button>}</div>
-      <p className="sponsor-security-note"><ShieldCheck/> Never paste credentials into chat. The private key is not sent to the Resource API. Sponsor transaction writes remain disabled until production database durability, backup/restore, live resource preflight, independent security review and explicit Mainnet release approval are accepted.</p>
-    </section>}
-
-    {activePage === 'sponsor' && managedSponsorAddress && !wallet && vaultSaved && !replacing && <section className="sponsor-card sponsor-unlock-card">
-      <div className="sponsor-card-heading"><LockKeyhole/><div><h3>Encrypted Sponsor Wallet saved</h3><p>The Sponsor signer is managed by Render; no separate workspace unlock is required.</p></div></div>
-      <p className="sponsor-muted">Authenticated Sponsor address: <b>{managedSponsorAddress}</b> · Saved vault: <b>{getSavedSponsorWalletAddress()}</b> · {deviceUnlockReady ? 'This browser is enrolled for passwordless device unlock.' : 'One-time device enrollment is pending.'}</p>
-      {!deviceUnlockReady && <label className="sponsor-field">Previous local vault password<input type="password" value={unlockPassword} onChange={event => setUnlockPassword(event.target.value)} minLength={8} autoComplete="current-password"/><small>Only required to recover an older vault or after this browser loses its protected device key.</small></label>}
-      {vaultMigrationRequired && <label className="sponsor-field">Previous Sponsor vault password (one-time migration)<input type="password" value={legacyVaultPassword} onChange={event => setLegacyVaultPassword(event.target.value)} autoComplete="current-password"/></label>}
-      <div className="sponsor-actions"><button type="button" className="sponsor-primary" disabled={busy || (!deviceUnlockReady && !unlockPassword)} onClick={() => void unlockWallet()}><UnlockKeyhole size={16}/>{busy ? 'Unlocking…' : 'Unlock Sponsor Wallet'}</button><button type="button" className="sponsor-secondary" onClick={beginReplace}>Replace / import another</button></div>
-      <button type="button" className="sponsor-danger-link" onClick={removeVault}>Remove encrypted local backup</button>
-    </section>}
-
     {!wallet && activePage !== 'sponsor' && <section className="sponsor-card sponsor-page-locked"><div className="sponsor-card-heading"><LockKeyhole/><div><h3>Sponsor Wallet is locked</h3><p>Unlock the Sponsor Wallet from Overview to access its live data and existing operations.</p></div></div><button type="button" className="sponsor-primary" onClick={() => onNavigate('sponsor')}>Open Sponsor Overview</button></section>}
     {wallet && <div className="sponsor-dashboard">
       {activePage === "sponsor-assets" && <section id="sponsor-assets" className="sponsor-card sponsor-wallet-summary">
         <div className="sponsor-card-heading"><Wallet/><div><h3>Sponsor Wallet Overview</h3><p>{wallet.address}</p></div></div>
-        <div className="sponsor-wallet-actions"><span className="sponsor-status"><i/> Render-managed Sponsor signer</span><button onClick={() => void refresh()} disabled={busy}><RefreshCw size={15}/> Refresh</button><button onClick={() => lockWallet()}><LockKeyhole size={15}/> Lock</button><button onClick={logoutWallet}><LogOut size={15}/> Logout</button><button onClick={beginReplace}>Replace</button></div>
+        <div className="sponsor-wallet-actions"><span className="sponsor-status"><i/> Render-managed Sponsor signer</span><button onClick={() => void refresh()} disabled={busy}><RefreshCw size={15}/> Refresh</button><button onClick={() => lockWallet()}><LockKeyhole size={15}/> Sign out</button><button onClick={logoutWallet}><LogOut size={15}/> Logout</button></div>
         <div className="sponsor-metric-grid">
           <article><small>TRX BALANCE</small><strong>{snapshot ? formatAmount(snapshot.trxSun) : '—'}</strong></article>
           <article><small>OFFICIAL USDT</small><strong>{snapshot ? (Number(snapshot.usdt) / 1e6).toLocaleString(undefined,{maximumFractionDigits:6}) : '—'}</strong></article>
