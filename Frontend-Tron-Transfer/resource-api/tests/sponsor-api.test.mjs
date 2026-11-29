@@ -616,29 +616,17 @@ test('Sponsor readiness distinguishes Sponsor execution from Owner-only ledger b
   assert.equal(result.payload.transactionExecutionAvailable, false)
 })
 
-test('session challenge is bound to configured independent Sponsor wallet', async () => {
-  const { api } = setup()
-  const denied = await call(api, 'POST', '/api/sponsor/session/challenge', { address: OWNER })
-  assert.equal(denied.status, 403)
-  const accepted = await call(api, 'POST', '/api/sponsor/session/challenge', { address: SPONSOR })
-  assert.equal(accepted.status, 201)
-  assert.match(accepted.payload.message, /TRON Mainnet/)
-  assert.match(accepted.payload.message, new RegExp(SPONSOR))
-  assert.match(accepted.payload.message, /not a transaction/)
-})
-
-test('challenge can be verified once and creates a short-lived bearer session', async () => {
+test('Sponsor wallet message login endpoints are retired in favor of the application session', async () => {
   const { api } = setup()
   const challenge = await call(api, 'POST', '/api/sponsor/session/challenge', { address: SPONSOR })
-  const body = { address: SPONSOR, nonce: challenge.payload.nonce, signature: SIGNATURE }
-  const first = await call(api, 'POST', '/api/sponsor/session/verify', body)
-  assert.equal(first.status, 200)
-  assert.match(first.payload.token, /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/)
-  const replay = await call(api, 'POST', '/api/sponsor/session/verify', body)
-  assert.equal(replay.status, 401)
+  const verify = await call(api, 'POST', '/api/sponsor/session/verify', { address: SPONSOR, nonce: 'legacy', signature: SIGNATURE })
+  assert.equal(challenge.status, 410)
+  assert.equal(challenge.payload.error, 'SPONSOR_WALLET_AUTH_RETIRED_USE_APPLICATION_SESSION')
+  assert.equal(verify.status, 410)
+  assert.equal(verify.payload.error, 'SPONSOR_WALLET_AUTH_RETIRED_USE_APPLICATION_SESSION')
 })
 
-test('managed Sponsor password sessions authorize through the backend cookie verifier and require CSRF on writes', async () => {
+test('Sponsor operations validate the shared application session with CSRF on writes', async () => {
   const calls = []
   const { api } = setup({
     authenticateManagedSession: async (_req, options) => {
@@ -658,37 +646,35 @@ test('managed Sponsor password sessions authorize through the backend cookie ver
   assert.deepEqual(calls, [{ requireCsrf: true }, { requireCsrf: false }])
 })
 
-test('managed password session authorizes a short-lived exact intent without a browser message signature', async () => {
+test('shared application session authorizes Sponsor intents without a separate wallet message signature', async () => {
   const authCalls = []
   const { api } = setup({
     authenticateManagedSession: async (_req, options) => {
       authCalls.push(options)
-      return { address: SPONSOR, sessionId: 'managed-sponsor-session' }
+      return { address: SPONSOR, sessionId: 9 }
     },
   })
   const client = { headers: { origin: 'https://tron-transfer.onrender.com', 'x-csrf-token': 'csrf-proof' } }
   const intent = await call(api, 'POST', '/api/sponsor/intent', {
     operation: 'delegate', resource: 'ENERGY', amountSun: '1000000',
-    idempotencyKey: 'managed-password-intent-test-0001',
+    idempotencyKey: 'managed-application-intent-test-0001',
   }, null, OWNER_SESSION_FIXTURE, client)
   assert.equal(intent.status, 201)
   assert.equal(authCalls[0].requireCsrf, true)
-
-  const result = await call(api, 'POST', '/api/sponsor/operations', {
-    intentId: intent.payload.intentId,
-    confirmPhrase: intent.payload.confirmationPhrase,
-  }, null, OWNER_SESSION_FIXTURE, client)
-  assert.equal(result.status, 410)
-  assert.equal(result.payload.error, 'legacy-sponsor-server-signer-route-disabled')
-  assert.equal(authCalls.length, 2)
+  assert.equal(intent.payload.sponsorAddress, SPONSOR)
 })
 
-test('all private Sponsor operations require a valid bearer session', async () => {
+test('private Sponsor operations reject requests without the application session', async () => {
   const { api } = setup()
-  const result = await call(api, 'POST', '/api/sponsor/intent', {
+  const denied = await call(api, 'POST', '/api/sponsor/intent', {
     operation: 'delegate', resource: 'ENERGY', amountSun: '1000000', idempotencyKey: 'sponsor-op-0123456789012345',
-  })
-  assert.equal(result.status, 401)
+  }, null, '')
+  assert.equal(denied.status, 401)
+  const token = await authenticated(api)
+  const accepted = await call(api, 'POST', '/api/sponsor/intent', {
+    operation: 'delegate', resource: 'ENERGY', amountSun: '1000000', idempotencyKey: 'sponsor-op-0123456789012346',
+  }, token)
+  assert.equal(accepted.status, 201)
 })
 
 test('transaction intent binds exact operation, resource, amount, wallets and idempotency key', async () => {
