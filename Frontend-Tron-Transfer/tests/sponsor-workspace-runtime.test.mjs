@@ -79,7 +79,7 @@ test('Sponsor operations automatically prepare, Render-sign and submit without a
   assert.match(workflow, /csrfToken: applicationCsrfToken/)
   assert.doesNotMatch(workflow, /requestSponsorConfirmation|confirmationPhrase|confirmPhrase|window\.confirm|signSponsorTransaction|\.trx\.sign\(/)
   assert.match(source, /automaticExecutionAvailable/)
-  assert.match(source, /Render backend signing/)
+  assert.match(source, /The Render backend signs the exact prepared transaction/)
 })
 
 test('Sponsor automatic provisioning is blocked unless the server reports every execution gate ready', () => {
