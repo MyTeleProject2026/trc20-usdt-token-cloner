@@ -53,9 +53,9 @@ export function createSponsorWalletAuthApi({ env = process.env, database, send, 
     if (!csrfToken) throw Object.assign(new Error('APPLICATION_CSRF_COOKIE_REQUIRED'), { status: 401 })
     return { csrfToken, applicationSession: true, expiresInSeconds: SESSION_MS / 1000 }
   }
-  async function authenticateOwnerSessionForSponsorEnrollment(req) {
+  async function authenticateOwnerSessionForSponsorEnrollment(req, requireCsrf = true) {
     if (typeof authenticateApplicationSession !== 'function') return null
-    try { return await authenticateApplicationSession(req, { requireCsrf: true }) }
+    try { return await authenticateApplicationSession(req, { requireCsrf }) }
     catch { return null }
   }
 
