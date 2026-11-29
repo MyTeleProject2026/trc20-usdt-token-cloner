@@ -608,7 +608,7 @@ export default function TRXMainnetPanel({ wallet, onConnect, activePage = 'home'
   const refreshUsdtWithdrawalBalance = () => run('Reading official USDT balance and active withdrawal reservations', readUsdtWithdrawalSnapshot)
 
   const readOwnerNativeTrxSnapshot = async () => {
-    if (!walletReady || typeof wallet?.authClient?.apiRequest !== 'function') throw new Error('Unlock the configured encrypted local Owner Wallet first.')
+    if (!walletReady || typeof wallet?.authClient?.apiRequest !== 'function') throw new Error('Authenticate the application session first.')
     const [balance, journal] = await Promise.all([
       getMainnetNativeBalance(readOnlyTronWeb, connectedAddress),
       wallet.authClient.apiRequest('/api/owner/operations?limit=50'),
@@ -828,7 +828,7 @@ export default function TRXMainnetPanel({ wallet, onConnect, activePage = 'home'
 
     {show('withdraw-trx') && <div className="trax-actions" aria-label="Native TRX withdrawal">
       <h3>Send native TRX · Owner Wallet</h3>
-      <p className="fine-print">Native TRX Mainnet transfer from the Owner's encrypted local vault to any valid TRON Mainnet address. This is not a TRӾ or USDT token transfer. Each operation is prepared, balance-reserved, reviewed, locally signed and reconciled independently. Bandwidth fallback must fit the fee budget selected for this operation.</p>
+      <p className="fine-print">Native TRX Mainnet transfer from the configured Owner identity to any valid TRON Mainnet address. This is not a TRӾ or USDT token transfer. Each operation is prepared, balance-reserved, signed by the Render Owner signer, broadcast once and reconciled. Bandwidth fallback must fit the fee budget selected for this operation.</p>
       <div className="trax-stats">
         <article><span>Owner native TRX balance</span><b>{usdtWithdrawalTrxBalanceSun === null ? 'Not refreshed' : formatTokenUnits(usdtWithdrawalTrxBalanceSun) + ' TRX'}</b><small>{nativeTrxBalanceAt ? 'Read at ' + new Date(nativeTrxBalanceAt).toLocaleString() : 'Live Mainnet balance required'}</small></article>
         <article><span>Reserved for prepared / unresolved TRX sends</span><b>{formatTokenUnits(nativeTrxReservedBalanceSun)} TRX</b><small>Active Owner transfer reservations</small></article>
