@@ -407,9 +407,26 @@ export default function TRXMainnetPanel({ wallet, onConnect, activePage = 'home'
       if (!result.success || !result.operationId) throw new Error(result.error || 'OWNER_OPERATION_PREPARATION_FAILED')
       if (result.replay) {
         const recovered = await wallet.authClient.apiRequest('/api/owner/operations/' + result.operationId)
-        setPendingOperation({ ...recovered.operation, ...result, ...recovered.operation, ownerAddress: connectedAddress, summary, executionEnabled: recovered.executionEnabled })
-        setNotice('An existing operation with this exact idempotency key was recovered. Review its stored intent and state; no new transaction was created.')
-        return recovered
+        let recoveredOperation = recovered.operation
+        if (recoveredOperation?.state === 'awaiting-confirmation'
+          && recovered.executionEnabled === true && recovered.signingMode === 'render-server') {
+          const executed = await wallet.authClient.apiRequest('/api/owner/operations/' + result.operationId + '/confirm', {
+            method: 'POST', csrf: true,
+            body: {
+              intentSha256: recoveredOperation.intentSha256,
+              confirmationPhrase: recoveredOperation.confirmationPhrase,
+              contractAddress: recoveredOperation.contractAddress || result.contractAddress || tokenAddress,
+            },
+          })
+          recoveredOperation = executed.operation || recoveredOperation
+          setNotice(executed.solidified
+            ? 'The recovered Owner operation was signed, broadcast once and verified in solidified Mainnet.'
+            : 'The recovered Owner operation was processed by Render. Reconcile its original transaction ID; no automatic retry is permitted.')
+        } else {
+          setNotice('An existing operation with this exact idempotency key was recovered. It will execute automatically when all production gates pass.')
+        }
+        setPendingOperation({ ...recoveredOperation, ...result, ...recoveredOperation, ownerAddress: connectedAddress, summary, executionEnabled: recovered.executionEnabled })
+        return { ...recovered, operation: recoveredOperation }
       }
       setPendingOperation({ ...result, summary, state: result.state })
       setConfirmationPhrase('')
@@ -420,7 +437,7 @@ export default function TRXMainnetPanel({ wallet, onConnect, activePage = 'home'
           body: {
             confirmationPhrase: result.confirmationPhrase,
             intentSha256: result.intentSha256,
-            contractAddress: operationContractAddress,
+            contractAddress: result.contractAddress || result.contract_address || tokenAddress,
           },
         })
         setPendingOperation(current => current ? { ...current, ...executionResult.operation, executionEnabled: executionResult.executionEnabled ?? true } : current)
