@@ -8,6 +8,8 @@ test('Owner workspace no longer imports or unlocks a browser-side wallet vault',
   const ui = await read('../src/OwnerWalletAccess.jsx')
   const app = await read('../src/App.jsx')
   const panel = await read('../src/TRXMainnetPanel.jsx')
+  const pending = await read('../src/PendingOwnerAcceptance.jsx')
+  const pendingSigner = await read('../src/pending-owner-ephemeral-signer.mjs')
   assert.match(ui, /One application login/)
   assert.match(ui, /Your application session authorizes both workspaces/)
   assert.match(app, /render-server-managed/)
