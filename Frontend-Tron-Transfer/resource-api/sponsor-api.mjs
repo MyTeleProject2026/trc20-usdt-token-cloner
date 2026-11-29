@@ -939,7 +939,7 @@ export function createSponsorResourceApi({
       let body
       try { body = await readBody(req, 64_000) } catch (error) { return reply(res, error.status || 400, { success: false, error: error.message }, origin) }
       if (env.TRON_MANAGED_AUTO_EXECUTION_ENABLED !== 'true' || body.autoExecute !== true) return reply(res, 423, { success: false, error: 'managed-automatic-execution-disabled' }, origin)
-      if (managedSigningAvailable && body.signedTransaction !== undefined) return reply(res, 400, { success: false, error: 'sponsor-managed-signer-does-not-accept-client-signature' }, origin)
+      if (body.signedTransaction !== undefined) return reply(res, 400, { success: false, error: 'sponsor-managed-signer-does-not-accept-client-signature' }, origin)
       if (!IDEMPOTENCY.test(String(body.operationReference || ''))) {
         return reply(res, 400, { success: false, error: 'invalid-signed-sponsor-transaction' }, origin)
       }
