@@ -20,7 +20,7 @@ test('Sponsor keeps an independent role session and local vault signing is gated
   assert.doesNotMatch(ui, /ownerAuth\.login\(authPassword/)
   assert.doesNotMatch(ui, /Login to Sponsor Workspace/)
   assert.match(ui, /sponsorAuth\.session\(\)/)
-  assert.match(ui, /Owner Admin is the single application sign-in/)
+  assert.match(ui, /One Owner Admin login authorizes the application/)
   assert.match(ui, /credentials: 'include'/)
   assert.match(ui, /x-csrf-token/)
   assert.match(ui, /\/api\/sponsor\/intent/)
