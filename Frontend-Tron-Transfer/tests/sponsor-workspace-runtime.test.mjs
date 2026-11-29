@@ -127,6 +127,12 @@ test('Owner Admin authentication is retained for guarded Sponsor ledger bootstra
   assert.match(source.slice(bootstrapStart, bootstrapEnd), /ensureOwnerAdmin\(\)/)
 })
 
+test('Owner Admin panel opens the single login modal when its paired session needs reauthentication', () => {
+  assert.match(source, /disabled=\{busy \|\| ownerAdminReady\} onClick=\{onRequestOwnerLogin\}/)
+  assert.match(source, /ownerAdminReady \? 'Owner Admin session active' : 'Sign in with Owner Admin'/)
+  assert.doesNotMatch(source, /async function loginOwnerAdmin\(/)
+})
+
 test('Owner Admin panel explains its guarded bootstrap and write-control boundary', () => {
   assert.match(source, /Owner Admin authorization/)
   assert.match(source, /primary Owner Admin application session authorizes guarded Sponsor administration/)
