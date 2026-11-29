@@ -134,7 +134,7 @@ export function createWalletSignerAcceptanceApi({
         const auditRecorded = await recordAcceptance({
           role, address: expectedAddress, sessionId: session.sessionId, verifiedAt,
           source: 'render-server-signer', verificationType: 'render-server-non-broadcast-sign-test',
-          signatureRecoveryVerified: true,
+          signatureRecoveryVerified: true, signingTestDigest: signingTest.digest,
         }) === true
         if (!auditRecorded) {
           send(res, 503, { success: false, error: 'RENDER_SIGNER_ACCEPTANCE_AUDIT_NOT_DURABLE', role, verified: true, auditRecorded: false, transactionSigned: false, broadcast: false }, origin)
@@ -143,7 +143,7 @@ export function createWalletSignerAcceptanceApi({
         send(res, 200, {
           success: true, verified: true, auditRecorded: true, role, address: expectedAddress,
           custody: 'render-server-environment-secret', verifiedAt,
-          signatureRecoveryVerified: true, transactionCreated: false,
+          signatureRecoveryVerified: true, signingTestDigest: signingTest.digest, transactionCreated: false,
           transactionSigned: false, broadcast: false, privateKeyReceived: false, privateKeyStored: false,
         }, origin)
         return true
