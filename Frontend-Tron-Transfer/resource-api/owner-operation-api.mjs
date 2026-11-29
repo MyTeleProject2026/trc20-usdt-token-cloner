@@ -5,7 +5,6 @@ import { createOwnerOperationLedger } from './owner-operation-ledger.mjs'
 import { normalizeMainnetAccountResources, normalizeMainnetPermissionSnapshot, estimateMainnetContractCallEnergy, calculateDeploymentResourceBudget, assertZeroTrxBurnBudget, assertTransactionIntegrity, verifyTransactionSigner, assertTransactionPermission } from '../src/tron-mainnet-preflight.mjs'
 import { sponsorDatabaseConnectionString, databaseTargetIdentityMatches } from './sponsor-api.mjs'
 import { normalizePostgresTlsMode } from './scripts/sponsor-ledger-database-identity.mjs'
-import { assertRenderSignerConfiguration } from './render-tron-signer.mjs'
 
 const { Pool } = pg
 const MAINNET = 'https://api.trongrid.io'
