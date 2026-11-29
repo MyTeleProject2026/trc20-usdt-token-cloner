@@ -95,5 +95,5 @@ export function createManagedWalletAuthClient({
     changePassword: (currentPassword, newPassword) => request('/password/change', { method: 'POST', body: { currentPassword, newPassword }, csrf: true }),
     recoverPassword: (recoveryToken, newPassword) => request('/recover', { method: 'POST', body: { recoveryToken, newPassword } }),
     logout: () => request('/logout', { method: 'POST', csrf: true }).finally(() => { csrfToken = '' }),
-  }))
+  })
 }
