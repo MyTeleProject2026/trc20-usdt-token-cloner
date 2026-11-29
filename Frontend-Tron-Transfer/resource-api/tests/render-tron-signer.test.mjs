@@ -21,8 +21,12 @@ const env = {
 }
 
 test('Render signer validates two distinct role keys against the existing Owner and Sponsor addresses', () => {
-  assert.equal(assertRenderSignerConfiguration({ role: 'owner', env, tronWeb }).expectedAddress, OWNER)
-  assert.equal(assertRenderSignerConfiguration({ role: 'sponsor', env, tronWeb }).expectedAddress, SPONSOR)
+  const ownerConfig = assertRenderSignerConfiguration({ role: 'owner', env, tronWeb })
+  const sponsorConfig = assertRenderSignerConfiguration({ role: 'sponsor', env, tronWeb })
+  assert.equal(ownerConfig.expectedAddress, OWNER)
+  assert.equal(sponsorConfig.expectedAddress, SPONSOR)
+  assert.equal('privateKey' in ownerConfig, false)
+  assert.equal('privateKey' in sponsorConfig, false)
   assert.throws(() => assertRenderSignerConfiguration({ role: 'admin', env, tronWeb }), error => error.code === 'RENDER_SIGNER_ROLE_INVALID')
 })
 
