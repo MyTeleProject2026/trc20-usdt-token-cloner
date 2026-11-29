@@ -15,7 +15,8 @@ function request(method, path, body, token, applicationSessionFixture, client = 
   const stream = Readable.from(body === undefined ? [] : [Buffer.from(JSON.stringify(body))])
   stream.method = method
   stream.url = path
-  stream.headers = { ...(token ? { 'x-test-application-session': token } : {}), ...(client.headers || {}) }
+  const applicationToken = token || (applicationSessionFixture ? 'application-session-fixture' : '')
+  stream.headers = { ...(applicationToken ? { 'x-test-application-session': applicationToken } : {}), ...(client.headers || {}) }
   stream.socket = { remoteAddress: client.remoteAddress || '127.0.0.1' }
   return stream
 }
@@ -509,7 +510,7 @@ test('managed Owner Admin authorization for Sponsor bootstrap requires the CSRF-
   assert.equal(denied.status, 401)
   assert.equal(schemaCreated, false)
 
-  const accepted = await call(api, 'POST', '/api/sponsor/ledger/bootstrap', body, null, '', {
+  const accepted = await call(api, 'POST', '/api/sponsor/ledger/bootstrap', body, 'application-session-fixture', '', {
     headers: {
       cookie: 'tron_app_session=application-session',
       'x-csrf-token': 'application-csrf-proof',
