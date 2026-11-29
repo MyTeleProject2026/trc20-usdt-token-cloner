@@ -9,7 +9,6 @@ import { calculatePortfolioValue, fetchTRXReferencePrice } from './trax-pricing.
 import TRAXOwnershipControls from './TRAXOwnershipControls.jsx'
 import TRAXCreditHistory from './TRAXCreditHistory.jsx'
 import WalletDepositPanel from './WalletDepositPanel.jsx'
-import { runLocalSignerAcceptance } from './lib/local-signer-acceptance.mjs'
 import './trax-mainnet.css'
 
 const DEFAULT_RECIPIENT = ''
@@ -116,11 +115,10 @@ export default function TRXMainnetPanel({ wallet, onConnect, activePage = 'home'
   const readOnlyTronWeb = useMemo(() => new TronWeb({ fullHost: RESOURCE_API_BASE + '/api/tron/mainnet/rpc' }), [])
   const panelWallet = useMemo(() => wallet?.managedSession ? { ...wallet, readOnlyTronWeb } : wallet, [wallet, readOnlyTronWeb])
   const walletReady = Boolean(wallet?.managedSession
-    && wallet?.signerType === 'encrypted-local-owner-vault'
+    && wallet?.signerType === 'render-server-managed'
     && connectedAddress
-    && wallet?.tronWeb?.isAddress?.(connectedAddress)
-    && typeof wallet?.tronWeb?.trx?.sign === 'function'
-    && addressesEqual(wallet.tronWeb, wallet.tronWeb.defaultAddress?.base58, connectedAddress))
+    && readOnlyTronWeb.isAddress(connectedAddress)
+    && typeof wallet?.authClient?.apiRequest === 'function')
   const refreshOwnerDeposits = useCallback(async () => {
     if (!walletReady || !connectedAddress) return
     setOwnerDepositLoading(true)
@@ -159,16 +157,6 @@ export default function TRXMainnetPanel({ wallet, onConnect, activePage = 'home'
     setDeploymentConfirmationPhrase('')
     setDeploymentExecutionEnabled(false)
   }, [walletReady])
-  const getOwnerSigner = async () => {
-    const signer = wallet?.tronWeb
-    if (!signer || !connectedAddress || !signer.isAddress?.(connectedAddress)
-      || !addressesEqual(signer, signer.defaultAddress?.base58, connectedAddress)
-      || typeof signer.trx?.sign !== 'function') {
-      throw new Error('Unlock the configured encrypted local Owner Wallet before signing.')
-    }
-    return signer
-  }
-
   const feeCapSun = useMemo(() => {
     try {
       const units = BigInt(parseTokenUnits(feeCap))
@@ -210,22 +198,19 @@ export default function TRXMainnetPanel({ wallet, onConnect, activePage = 'home'
     } finally { setBusy(false); setStep('') }
   }, [])
 
-  const verifyOwnerLocalSigner = () => run('Running local Owner sign-only acceptance', async () => {
+  const verifyOwnerLocalSigner = () => run('Verifying the backend-managed Owner signer', async () => {
     setOwnerSignerAcceptance(null)
-    const signer = await getOwnerSigner()
-    const result = await runLocalSignerAcceptance({
-      authClient: wallet?.authClient,
-      tronWeb: signer,
-      address: connectedAddress,
-      role: 'owner',
-    })
+    const result = await wallet.authClient.signerIdentity()
+    if (!result?.verified || result.address !== connectedAddress || result.broadcast !== false || result.transactionCreated !== false) {
+      throw new Error(result?.error || 'OWNER_RENDER_SIGNER_IDENTITY_VERIFICATION_FAILED')
+    }
     setOwnerSignerAcceptance(result)
-    setNotice('Owner local signer acceptance passed for ' + shorten(connectedAddress) + '. The one-time message signature was verified by the Resource API; no transaction, fee or broadcast occurred.')
+    setNotice('The Render-managed Owner signer identity and signature recovery passed. No transaction was created, signed or broadcast.')
     return result
   })
 
   const getToken = useCallback(async () => {
-    if (!walletReady) throw new Error('Unlock the configured local Owner Wallet and authenticate the Owner session first.')
+    if (!walletReady) throw new Error('Authenticate the application session first.')
     const tronWeb = readOnlyTronWeb
     if (!tronWeb.isAddress(connectedAddress)) throw new Error('The authenticated Owner address is not a valid TRON Mainnet address.')
     if (!tronWeb.isAddress(tokenAddress)) throw new Error('Enter a valid deployed TRON Mainnet TRӾ contract address.')
@@ -326,15 +311,8 @@ export default function TRXMainnetPanel({ wallet, onConnect, activePage = 'home'
     if (!deploymentOperation?.operationId || !deploymentOperation.intentSha256 || !deploymentOperation.unsignedTransaction) throw new Error('Prepare and review the exact unsigned deployment transaction first.')
     if (!deploymentExecutionEnabled) throw new Error('Deployment execution remains locked until independent database backup/restore and production acceptance gates are verified.')
     if (deploymentConfirmationPhrase !== deploymentOperation.confirmationPhrase) throw new Error('Type the exact deployment confirmation phrase shown below.')
-    const signer = await getOwnerSigner()
-    const signedTransaction = await signer.trx.sign(deploymentOperation.unsignedTransaction)
-    if (!Array.isArray(signedTransaction?.signature) || signedTransaction.signature.length !== 1
-      || String(signedTransaction.txID || '').toLowerCase() !== String(deploymentOperation.unsignedTransaction.txID || '').toLowerCase()
-      || String(signedTransaction.raw_data_hex || '').toLowerCase() !== String(deploymentOperation.unsignedTransaction.raw_data_hex || '').toLowerCase()) {
-      throw new Error('The local Owner vault did not return a signature for the exact prepared deployment. Nothing was submitted.')
-    }
     let result
-    try { result = await wallet.authClient.apiRequest('/api/owner/deployment/confirm', { method: 'POST', csrf: true, body: { operationId: deploymentOperation.operationId, intentSha256: deploymentOperation.intentSha256, confirmationPhrase: deploymentOperation.confirmationPhrase, signedTransaction } }) }
+    try { result = await wallet.authClient.apiRequest('/api/owner/deployment/confirm', { method: 'POST', csrf: true, body: { operationId: deploymentOperation.operationId, intentSha256: deploymentOperation.intentSha256, confirmationPhrase: deploymentOperation.confirmationPhrase } }) }
     catch (requestError) { const recovered = await wallet.authClient.apiRequest('/api/owner/deployment/' + deploymentOperation.operationId).catch(() => null); if (recovered?.deployment) setDeploymentOperation(current => ({ ...current, ...recovered.deployment, unsignedTransaction: recovered.unsignedTransaction || current?.unsignedTransaction || null, executionEnabled: deploymentExecutionEnabled })); throw requestError }
     setDeploymentOperation(current => ({ ...current, ...(result.deployment || {}), broadcastApproval: result.broadcastApproval || null, executionEnabled: deploymentExecutionEnabled }))
     setDeploymentConfirmationPhrase('')
@@ -437,18 +415,8 @@ export default function TRXMainnetPanel({ wallet, onConnect, activePage = 'home'
       if (!pendingOperation.unsignedTransaction) throw new Error('The prepared unsigned transaction is unavailable. Cancel and prepare the operation again.')
       const latest = await wallet.authClient.apiRequest('/api/owner/operations/' + pendingOperation.operationId)
       if (latest?.operation?.state !== 'awaiting-confirmation') throw new Error('The durable Owner operation is no longer awaiting confirmation. Refresh its status before proceeding.')
-      const signingMode = latest.signingMode || pendingOperation.signingMode || 'client-local'
-      if (signingMode === 'kms-unavailable') throw new Error('Server-side KMS signing is enabled but its separate Owner/Sponsor key configuration is not ready. No signature or broadcast was attempted.')
-      let signedTransaction
-      if (signingMode !== 'kms-server') {
-        const signer = await getOwnerSigner()
-        signedTransaction = await signer.trx.sign(pendingOperation.unsignedTransaction)
-        if (!Array.isArray(signedTransaction?.signature) || signedTransaction.signature.length !== 1
-          || String(signedTransaction.txID || '').toLowerCase() !== String(pendingOperation.unsignedTransaction.txID || '').toLowerCase()
-          || String(signedTransaction.raw_data_hex || '').toLowerCase() !== String(pendingOperation.unsignedTransaction.raw_data_hex || '').toLowerCase()) {
-          throw new Error('The local Owner vault did not return a signature for the exact prepared Owner operation. Nothing was submitted.')
-        }
-      }
+      const signingMode = latest.signingMode || pendingOperation.signingMode || 'render-server'
+      if (signingMode !== 'render-server') throw new Error('The Render-managed Owner signer is not ready. Browser-local signing is disabled.')
       setPendingOperation(current => current ? { ...current, signingMode } : current)
       result = await wallet.authClient.apiRequest('/api/owner/operations/' + pendingOperation.operationId + '/confirm', {
         method: 'POST', csrf: true,
@@ -456,7 +424,6 @@ export default function TRXMainnetPanel({ wallet, onConnect, activePage = 'home'
           confirmationPhrase,
           intentSha256: pendingOperation.intentSha256,
           contractAddress: pendingOperation.contractAddress,
-          ...(signedTransaction ? { signedTransaction } : {}),
         },
       })
     } catch (requestError) {
@@ -781,17 +748,17 @@ export default function TRXMainnetPanel({ wallet, onConnect, activePage = 'home'
     </div>}
     {!show('withdraw','withdraw-trx','withdraw-usdt') && ['deploy','portfolio','issuance','credits','batch','pause','minting','transfers','ownership'].includes(activePage) && <div className="trax-notice" role="note"><AlertTriangle size={18}/><div><b>OWNER-ISSUED TOKEN · NOT NATIVE TRX</b><p>TRӾ is a custom TRC-20 token without reserves, collateral, guaranteed redemption or a promised market price. Owner issuance can dilute holders. Native TRX and TRӾ are different assets.</p></div></div>}
 
-    {!walletReady ? <div className="trax-connect"><p>{wallet?.managedSession && connectedAddress ? 'Owner password session restored. Unlock the local Owner vault matching the authenticated Owner account (' + shorten(connectedAddress) + ') to review and approve Mainnet transactions.' : connectedAddress ? 'The local Owner vault must match the authenticated Owner session before Mainnet actions are enabled.' : 'Sign in to the configured backend Owner account to administer the contract.'}</p><button type="button" className="primary-button" onClick={onConnect}><Wallet size={16}/> {wallet?.managedSession ? 'Unlock matching local Owner vault' : 'Unlock Owner Wallet'}</button></div> : <div className="trax-wallet-row"><span>Connected owner / transaction fee payer</span><b>{shorten(connectedAddress)}</b><span className="trax-network"><CheckCircle2 size={14}/> TRON Mainnet</span><small>This wallet is the transaction owner. Network fees are never redirected to a different account.</small></div>}
+    {!walletReady ? <div className="trax-connect"><p>{wallet?.managedSession && connectedAddress ? 'Application session restored for the configured Owner identity (' + shorten(connectedAddress) + '). Backend-managed signing is enabled when production gates pass.' : connectedAddress ? 'The local Owner vault must match the authenticated Owner session before Mainnet actions are enabled.' : 'Sign in to the configured backend Owner account to administer the contract.'}</p><button type="button" className="primary-button" onClick={onConnect}><Wallet size={16}/> {wallet?.managedSession ? 'Continue with application session' : 'Sign in to application'}</button></div> : <div className="trax-wallet-row"><span>Connected owner / transaction fee payer</span><b>{shorten(connectedAddress)}</b><span className="trax-network"><CheckCircle2 size={14}/> TRON Mainnet</span><small>This wallet is the transaction owner. Network fees are never redirected to a different account.</small></div>}
 
     {walletReady && ['deploy','portfolio'].includes(activePage) && <div className="trax-signer-acceptance" role="region" aria-label="Owner local signer acceptance">
       <div>
-        <span className="eyebrow">LOCAL SIGNER · SIGN-ONLY</span>
-        <b>Owner vault key-control check</b>
-        <p>Signs a one-time, session-bound Mainnet message locally and asks the API to verify the recovered Owner address. No transaction is created or broadcast.</p>
+        <span className="eyebrow">RENDER SIGNER · SIGN-ONLY</span>
+        <b>Owner backend signer identity check</b>
+        <p>The Resource API checks the configured Render signer identity and recovers a synthetic signature. No transaction is created or broadcast.</p>
         {ownerSignerAcceptance && <small className="trax-signer-acceptance-result" role="status">Verified {new Date(ownerSignerAcceptance.verifiedAt).toLocaleString()} · {shorten(ownerSignerAcceptance.address)}</small>}
         {ownerSignerAcceptance && <small className="trax-signer-acceptance-result" role="status">{ownerSignerAcceptance.auditRecorded ? 'Saved to the Owner security audit log.' : 'Signature verified, but durable audit logging is unavailable. Retry when the Resource API is healthy.'}</small>}
       </div>
-      <button type="button" className="outline-button" disabled={busy} onClick={() => void verifyOwnerLocalSigner()}>Run sign-only acceptance</button>
+      <button type="button" className="outline-button" disabled={busy} onClick={() => void verifyOwnerLocalSigner()}>Verify managed signer</button>
     </div>}
 
     {error && <div className="notice notice-error" role="alert"><AlertTriangle size={16}/><div>{error}{typeof onNavigate === 'function' && /resource|energy|bandwidth|zero.TRX|deployment readiness/i.test(error) && <p><button type="button" className="outline-button" onClick={() => onNavigate('sponsor-automation')}>Open Sponsor resource provisioning</button></p>}</div></div>}
