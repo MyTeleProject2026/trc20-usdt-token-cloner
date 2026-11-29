@@ -194,7 +194,7 @@ export default function TRXMainnetPanel({ wallet, onConnect, activePage = 'home'
     } finally { setBusy(false); setStep('') }
   }, [])
 
-  const verifyOwnerLocalSigner = () => run('Verifying the backend-managed Owner signer', async () => {
+  const verifyManagedOwnerSigner = () => run('Verifying the backend-managed Owner signer', async () => {
     setOwnerSignerAcceptance(null)
     const result = await wallet.authClient.signerIdentity()
     if (!result?.verified || result.address !== connectedAddress || result.broadcast !== false || result.transactionCreated !== false) {
@@ -583,7 +583,7 @@ export default function TRXMainnetPanel({ wallet, onConnect, activePage = 'home'
   }
 
   const readUsdtWithdrawalSnapshot = async () => {
-    if (!walletReady || typeof wallet?.authClient?.apiRequest !== 'function') throw new Error('Unlock the configured encrypted local Owner Wallet first.')
+    if (!walletReady || typeof wallet?.authClient?.apiRequest !== 'function') throw new Error('Authenticate the application session first.')
     const [balance, trxBalanceSun, journal] = await Promise.all([
       getMainnetUSDTBalance(readOnlyTronWeb, connectedAddress),
       getMainnetNativeBalance(readOnlyTronWeb, connectedAddress),
@@ -715,9 +715,9 @@ export default function TRXMainnetPanel({ wallet, onConnect, activePage = 'home'
     </div>}
     {!show('withdraw','withdraw-trx','withdraw-usdt') && ['deploy','portfolio','issuance','credits','batch','pause','minting','transfers','ownership'].includes(activePage) && <div className="trax-notice" role="note"><AlertTriangle size={18}/><div><b>OWNER-ISSUED TOKEN · NOT NATIVE TRX</b><p>TRӾ is a custom TRC-20 token without reserves, collateral, guaranteed redemption or a promised market price. Owner issuance can dilute holders. Native TRX and TRӾ are different assets.</p></div></div>}
 
-    {!walletReady ? <div className="trax-connect"><p>{wallet?.managedSession && connectedAddress ? 'Application session restored for the configured Owner identity (' + shorten(connectedAddress) + '). Backend-managed signing is enabled when production gates pass.' : connectedAddress ? 'The local Owner vault must match the authenticated Owner session before Mainnet actions are enabled.' : 'Sign in to the configured backend Owner account to administer the contract.'}</p><button type="button" className="primary-button" onClick={onConnect}><Wallet size={16}/> {wallet?.managedSession ? 'Continue with application session' : 'Sign in to application'}</button></div> : <div className="trax-wallet-row"><span>Connected owner / transaction fee payer</span><b>{shorten(connectedAddress)}</b><span className="trax-network"><CheckCircle2 size={14}/> TRON Mainnet</span><small>This wallet is the transaction owner. Network fees are never redirected to a different account.</small></div>}
+    {!walletReady ? <div className="trax-connect"><p>{wallet?.managedSession && connectedAddress ? 'Application session restored for the configured Owner identity (' + shorten(connectedAddress) + '). Backend-managed signing is enabled when production gates pass.' : connectedAddress ? 'The shared application session must be active for Owner Mainnet actions.' : 'Sign in to the configured backend Owner account to administer the contract.'}</p><button type="button" className="primary-button" onClick={onConnect}><Wallet size={16}/> {wallet?.managedSession ? 'Continue with application session' : 'Sign in to application'}</button></div> : <div className="trax-wallet-row"><span>Connected owner / transaction fee payer</span><b>{shorten(connectedAddress)}</b><span className="trax-network"><CheckCircle2 size={14}/> TRON Mainnet</span><small>This wallet is the transaction owner. Network fees are never redirected to a different account.</small></div>}
 
-    {walletReady && ['deploy','portfolio'].includes(activePage) && <div className="trax-signer-acceptance" role="region" aria-label="Owner local signer acceptance">
+    {walletReady && ['deploy','portfolio'].includes(activePage) && <div className="trax-signer-acceptance" role="region" aria-label="Owner Render signer acceptance">
       <div>
         <span className="eyebrow">RENDER SIGNER · SIGN-ONLY</span>
         <b>Owner backend signer identity check</b>
@@ -740,7 +740,7 @@ export default function TRXMainnetPanel({ wallet, onConnect, activePage = 'home'
         <label>Transaction fee limit (TRX)<input type="number" min="0.000001" step="0.000001" value={feeCap} onChange={e => setFeeCap(e.target.value)}/></label>
         <p className="fine-print">Fee limit is a ceiling, not a prepaid fee. The Resource API checks the current Mainnet protocol limit and fresh Energy/Bandwidth estimates. Zero-TRX-burn protection blocks signing whenever the resource preflight detects TRX fallback.</p>
       {show('deploy') && <div className="trax-deploy-actions">
-        <div className="trax-step-card"><b>Deployment checklist</b><span>1. Confirm the connected owner address.</span><span>2. Run a live read-only resource, permission and Energy preflight.</span><span>3. The backend pins source, creation bytecode, runtime bytecode and manifest; preparation is unsigned and execution remains gated.</span><span>4. The local Owner vault signs the exact prepared transaction; the Resource API verifies the signer, persists before broadcast, and verifies the solidified receipt, runtime, Owner and metadata.</span></div>
+        <div className="trax-step-card"><b>Deployment checklist</b><span>1. Confirm the connected owner address.</span><span>2. Run a live read-only resource, permission and Energy preflight.</span><span>3. The backend pins source, creation bytecode, runtime bytecode and manifest; preparation is unsigned and execution remains gated.</span><span>4. The Render Owner signer signs the exact prepared transaction automatically; the Resource API verifies the signer, persists before its single broadcast attempt, and verifies the solidified receipt, runtime, Owner and metadata.</span></div>
         {deploymentReadiness && <>
           <div className={'trax-state-banner' + (deploymentReadiness.readyForPreparation ? ' success' : '')}>
             <b>{deploymentReadiness.readyForPreparation ? 'Artifact and deployment-ledger preflight passed' : 'Deployment readiness blocked'}</b>
