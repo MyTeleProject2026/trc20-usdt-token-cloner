@@ -23,7 +23,7 @@ test('one application session is restored and shared with the Sponsor workspace'
   assert.match(sponsor, /ownerAuth\.session\(\)/)
   assert.match(sponsor, /sponsorAuth\.session\(\)/)
   assert.match(sponsor, /onLogout/)
-  assert.doesNotMatch(sponsor, /sharedOwnerPassword|unlockSponsorWalletVault|signSponsorTransaction|wallet\\.privateKey/)
+  assert.doesNotMatch(sponsor, /sharedOwnerPassword|unlockSponsorWalletVault|signSponsorTransaction|wallet\.privateKey/)
 })
 
 test('Owner operations use the Render backend signer and have no separate confirmation control', async () => {
@@ -40,5 +40,5 @@ test('Sponsor operations are prepared, signed and broadcast by the Render backen
   assert.match(sponsor, /automaticExecutionAvailable/)
   assert.match(sponsor, /autoExecute: true/)
   assert.match(sponsor, /Render-managed Sponsor signer/)
-  assert.doesNotMatch(sponsor, /sharedOwnerPassword|unlockSponsorWalletVault|signSponsorTransaction|wallet\\.privateKey/)
+  assert.doesNotMatch(sponsor, /sharedOwnerPassword|unlockSponsorWalletVault|signSponsorTransaction|wallet\.privateKey/)
 })
