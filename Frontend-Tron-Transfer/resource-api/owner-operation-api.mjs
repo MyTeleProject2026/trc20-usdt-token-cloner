@@ -5,7 +5,6 @@ import { createOwnerOperationLedger } from './owner-operation-ledger.mjs'
 import { normalizeMainnetAccountResources, normalizeMainnetPermissionSnapshot, estimateMainnetContractCallEnergy, calculateDeploymentResourceBudget, assertZeroTrxBurnBudget, assertTransactionIntegrity, verifyTransactionSigner, assertTransactionPermission } from '../src/tron-mainnet-preflight.mjs'
 import { sponsorDatabaseConnectionString, databaseTargetIdentityMatches } from './sponsor-api.mjs'
 import { normalizePostgresTlsMode } from './scripts/sponsor-ledger-database-identity.mjs'
-import { assertKmsSignerConfiguration } from './kms-tron-signer.mjs'
 import { assertRenderSignerConfiguration } from './render-tron-signer.mjs'
 
 const { Pool } = pg
@@ -482,7 +481,7 @@ async function preflight(tronWeb, transaction, ownerAddress, contractAddress, { 
 }
 
 export function createOwnerOperationApi({
-  env = process.env, send, authenticateManagedSession, database = null, kmsSigner = null,
+  env = process.env, send, authenticateManagedSession, database = null, managedSigner = null,
   fetchImpl = fetch, tronWebFactory = null,
   prepareTransaction = buildUnsigned, preflightTransaction = preflight,
   verifyContractState = verifyContract,
@@ -564,26 +563,19 @@ export function createOwnerOperationApi({
     return pool
   }
   const reply = (res, status, payload, origin) => { send(res, status, payload, origin); return true }
-  const managedSigningRequested = () => env.TRON_RENDER_SIGNING_ENABLED === 'true' || env.TRON_KMS_SIGNING_ENABLED === 'true'
+  const managedSigningRequested = () => env.TRON_RENDER_SIGNING_ENABLED === 'true'
   const managedSigningReady = () => {
-    const renderMode = env.TRON_RENDER_SIGNING_ENABLED === 'true'
-    const kmsMode = env.TRON_KMS_SIGNING_ENABLED === 'true'
-    if (renderMode === kmsMode || typeof kmsSigner?.signPreparedTransaction !== 'function') return false
+    if (!managedSigningRequested() || typeof managedSigner?.signPreparedTransaction !== 'function') return false
     try {
-      if (renderMode) {
-        const tronWeb = makeTronWeb({ fullHost: mainnetHost(env), headers: rpcHeaders(env) })
-        assertRenderSignerConfiguration({ role: 'owner', env, tronWeb })
-        assertRenderSignerConfiguration({ role: 'sponsor', env, tronWeb })
-      } else {
-        assertKmsSignerConfiguration({ role: 'owner', env })
-        assertKmsSignerConfiguration({ role: 'sponsor', env })
-      }
+      const tronWeb = makeTronWeb({ fullHost: mainnetHost(env), headers: rpcHeaders(env) })
+      assertRenderSignerConfiguration({ role: 'owner', env, tronWeb })
+      assertRenderSignerConfiguration({ role: 'sponsor', env, tronWeb })
       return true
     } catch { return false }
   }
   const signingMode = () => managedSigningRequested()
-    ? (managedSigningReady() ? (env.TRON_RENDER_SIGNING_ENABLED === 'true' ? 'render-server' : 'kms-server') : 'managed-unavailable')
-    : 'client-local'
+    ? (managedSigningReady() ? 'render-server' : 'managed-unavailable')
+    : 'render-required'
   const rateBuckets = new Map()
   function consumeRateLimit(sessionId, action) {
     const limits = { prepare: 6, confirm: 3, cancel: 6, read: 30 }
@@ -871,7 +863,7 @@ export function createOwnerOperationApi({
           }
           let signed = signedCandidate
           if (managedSigningAvailable) {
-            const kmsResult = await kmsSigner.signPreparedTransaction({ role: 'owner', transaction: unsigned })
+            const kmsResult = await managedSigner.signPreparedTransaction({ role: 'owner', transaction: unsigned })
             if (kmsResult?.signerAddress !== ownerAddress || !kmsResult?.signedTransaction) {
               fail('OWNER_MANAGED_SIGNER_IDENTITY_MISMATCH', 503)
             }
