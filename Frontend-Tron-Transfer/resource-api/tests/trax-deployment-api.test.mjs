@@ -322,42 +322,25 @@ test('deployment signature failure blocks durable signing record and broadcast',
 })
 
 
-test('managed KMS deployment signing persists the Owner signature without accepting a client signature or broadcasting', async()=>{
- const events=[]
- const operationId='123e4567-e89b-42d3-a456-426614174000'
- const artifact={contractName:'Restricted1TRAX',compiler:'solc 0.8.25',artifactSha256:'4'.repeat(64),creationBytecodeSha256:'2'.repeat(64),runtimeBytecodeSha256:'3'.repeat(64),sourceSha256:'1'.repeat(64),abi:[],bytecode:'6000',deployedBytecode:'6001'}
- const rawDataHex='bb'.repeat(32), txID=createHash('sha256').update(Buffer.from(rawDataHex,'hex')).digest('hex')
- const unsigned={txID,raw_data_hex:rawDataHex,raw_data:{timestamp:Date.now(),expiration:Date.now()+120000,fee_limit:1000000,contract:[{type:'CreateSmartContract',parameter:{value:{owner_address:'41'+'11'.repeat(20),new_contract:{bytecode:'6000',abi:{entrys:[]}}}}}]}}
- const signed={...unsigned,signature:['c'.repeat(130)]}
- const db={async query(sql){
-  if(sql.includes('to_regclass')) return {rows:[{deployments_table:'tron_transfer_deployments'}]}
-  if(sql.includes("SET state='confirming'")) return {rows:[{operation_id:operationId,owner_address:owner,intent:{feeLimitSun:'1000000'},intent_sha256:'d'.repeat(64),artifact_sha256:'4'.repeat(64),creation_bytecode_sha256:'2'.repeat(64),runtime_bytecode_sha256:'3'.repeat(64),transaction_id:txID,unsigned_transaction:unsigned,state:'confirming'}]}
-  if(sql.includes('SET signed_transaction')) {events.push('persist-signed');return {rows:[{operation_id:operationId,state:'signed',transaction_id:txID}]}}
-  if(sql.includes("SET state='failed'")) {events.push('mark-failed');return {rows:[]}}
-  return {rows:[]}
- }}
+test('TRӾ deployment rejects browser-supplied signatures when Render managed signing is enabled', async()=>{
  const {api,replies}=make({
-  env:{TRON_KMS_SIGNING_ENABLED:'true',TRAX_DEPLOYMENT_EXECUTION_ENABLED:'true',TRAX_DEPLOYMENT_MAINNET_ACK:'CONFIRM_ARTIFACT_PINNED_TRAX_DEPLOYMENT',TRAX_DEPLOYMENT_LEDGER_DURABLE:'true',TRAX_DEPLOYMENT_LEDGER_BACKUP_VERIFIED:'true',TRAX_DEPLOYMENT_LEDGER_RESTORE_TESTED:'true'},
-  database:db,artifactLoader:async()=>artifact,tronWebFactory:()=>({address:{toHex:()=> '41'+'11'.repeat(20)}}),
-  assertIntegrity:()=>true,predictAddress:()=> 'T'+'A'.repeat(33),estimateEnergy:async()=>({energyUsed:1}),readResources:async()=>({}),calculateBudget:()=>({requiredTrxSun:'0'}),assertBudget:()=>true,
-  verifySigner:async(_client,transaction,address)=>{events.push('verify-signer');assert.equal(transaction.signature[0],signed.signature[0]);assert.equal(address,owner)},
-  verifyPermission:async()=>events.push('verify-permission'),
-  kmsSigner:{async signPreparedTransaction(args){events.push('kms-sign');assert.equal(args.role,'owner');assert.equal(args.transaction.txID,txID);assert.equal(args.transaction.signature,undefined);return {signedTransaction:signed,signerAddress:owner,keyArn:'arn:aws:kms:us-east-2:123456789012:key/00000000-0000-0000-0000-000000000001',digest:txID}}},
-  broadcastDeployment:async()=>{events.push('broadcast');throw new Error('broadcast must never run during signing')},
+  env:{TRON_RENDER_SIGNING_ENABLED:'true',TRON_MANAGED_AUTO_EXECUTION_ENABLED:'true',TRAX_DEPLOYMENT_EXECUTION_ENABLED:'true',TRAX_DEPLOYMENT_MAINNET_ACK:'CONFIRM_ARTIFACT_PINNED_TRAX_DEPLOYMENT',TRAX_DEPLOYMENT_LEDGER_DURABLE:'true',TRAX_DEPLOYMENT_LEDGER_BACKUP_VERIFIED:'true',TRAX_DEPLOYMENT_LEDGER_RESTORE_TESTED:'true',TRAX_SOURCE_SHA256:'1'.repeat(64),TRAX_CREATION_BYTECODE_SHA256:'2'.repeat(64),TRAX_RUNTIME_BYTECODE_SHA256:'3'.repeat(64),TRAX_DEPLOYMENT_ARTIFACT_SHA256:'4'.repeat(64)},
+  managedSigner:{async signPreparedTransaction(){throw new Error('must not sign a browser-supplied transaction')}},
  })
- await api.handle(req('POST',{operationId,intentSha256:'d'.repeat(64),confirmationPhrase:'CONFIRM TRӾ MAINNET DEPLOYMENT'}),res(),new URL('https://api.test/api/owner/deployment/confirm'),null)
- assert.equal(replies[0].status,200)
- assert.equal(replies[0].payload.deployment.state,'signed')
- assert.equal(replies[0].payload.broadcastApproval.required,true)
- assert.deepEqual(events,['kms-sign','verify-signer','verify-permission','persist-signed'])
+ await api.handle(req('POST',{operationId:'123e4567-e89b-42d3-a456-426614174000',intentSha256:'d'.repeat(64),autoExecute:true,signedTransaction:{signature:['a'.repeat(130)]}}),res(),new URL('https://api.test/api/owner/deployment/confirm'),null)
+ assert.equal(replies[0].status,400)
+ assert.equal(replies[0].payload.error,'TRAX_DEPLOYMENT_CLIENT_SIGNATURE_REJECTED')
 })
 
-test('managed KMS deployment signing fails closed when the signer adapter is missing', async()=>{
+test('TRӾ automatic deployment fails closed when the Render signer adapter is missing', async()=>{
  const events=[]
  const db={async query(sql){if(sql.includes('to_regclass'))return {rows:[{deployments_table:'tron_transfer_deployments'}]};events.push(sql);return {rows:[]}}}
- const {api,replies}=make({env:{TRON_KMS_SIGNING_ENABLED:'true',TRAX_DEPLOYMENT_EXECUTION_ENABLED:'true',TRAX_DEPLOYMENT_MAINNET_ACK:'CONFIRM_ARTIFACT_PINNED_TRAX_DEPLOYMENT',TRAX_DEPLOYMENT_LEDGER_DURABLE:'true',TRAX_DEPLOYMENT_LEDGER_BACKUP_VERIFIED:'true',TRAX_DEPLOYMENT_LEDGER_RESTORE_TESTED:'true'},database:db})
- await api.handle(req('POST',{operationId:'123e4567-e89b-42d3-a456-426614174000',intentSha256:'d'.repeat(64),confirmationPhrase:'CONFIRM TRӾ MAINNET DEPLOYMENT'}),res(),new URL('https://api.test/api/owner/deployment/confirm'),null)
+ const {api,replies}=make({
+  env:{TRON_RENDER_SIGNING_ENABLED:'true',TRON_MANAGED_AUTO_EXECUTION_ENABLED:'true',TRAX_DEPLOYMENT_EXECUTION_ENABLED:'true',TRAX_DEPLOYMENT_MAINNET_ACK:'CONFIRM_ARTIFACT_PINNED_TRAX_DEPLOYMENT',TRAX_DEPLOYMENT_LEDGER_DURABLE:'true',TRAX_DEPLOYMENT_LEDGER_BACKUP_VERIFIED:'true',TRAX_DEPLOYMENT_LEDGER_RESTORE_TESTED:'true',TRAX_SOURCE_SHA256:'1'.repeat(64),TRAX_CREATION_BYTECODE_SHA256:'2'.repeat(64),TRAX_RUNTIME_BYTECODE_SHA256:'3'.repeat(64),TRAX_DEPLOYMENT_ARTIFACT_SHA256:'4'.repeat(64)},
+  database:db,managedSigner:null,
+ })
+ await api.handle(req('POST',{operationId:'123e4567-e89b-42d3-a456-426614174000',intentSha256:'d'.repeat(64),autoExecute:true}),res(),new URL('https://api.test/api/owner/deployment/confirm'),null)
  assert.equal(replies[0].status,503)
- assert.equal(replies[0].payload.error,'TRAX_DEPLOYMENT_KMS_SIGNER_UNAVAILABLE')
+ assert.equal(replies[0].payload.error,'TRAX_DEPLOYMENT_RENDER_SIGNER_UNAVAILABLE')
  assert.equal(events.some(sql=>sql.includes("SET state='confirming'")),false)
 })
