@@ -229,6 +229,10 @@ export default function SponsorWalletManager({ activePage = 'sponsor', onNavigat
 
 
   const tronWeb = useMemo(() => new TronWeb({ fullHost: 'https://api.trongrid.io' }), [])
+  const energyTargetValid = /^\d+$/.test(String(energyTarget)) && Number(energyTarget) > 0
+  const bandwidthTargetValid = /^\d+$/.test(String(bandwidthTarget)) && Number(bandwidthTarget) > 0
+  const ownerEnergyDeficit = Math.max(0, Number(energyTarget || 0) - Number(snapshot?.ownerEnergyAvailable || 0))
+  const ownerBandwidthDeficit = Math.max(0, Number(bandwidthTarget || 0) - Number(snapshot?.ownerBandwidthAvailable || 0))
 
   const notify = useCallback((kind, title, message) => {
     if (toastTimer.current) window.clearTimeout(toastTimer.current)
@@ -653,6 +657,263 @@ export default function SponsorWalletManager({ activePage = 'sponsor', onNavigat
     const timer = window.setInterval(() => { void refresh({ quiet: true }) }, 90_000)
     return () => window.clearInterval(timer)
   }, [wallet, workspaceActive, refresh])
+
+  async function submitResourceTransaction(action, options = {}) {
+    if (!wallet?.address || !tronWeb || busy) return false
+    if (sponsorApiStatus?.transactionExecutionAvailable !== true) {
+      notify('error', 'Sponsor execution is not ready', 'The shared application session, Render Sponsor signer, durable ledger, resource preflight and Mainnet execution gates must all be ready. No transaction was sent.')
+      return false
+    }
+    const selectedAmount = options.amount || (action === 'withdraw' ? formatSunAsTrx(snapshot?.withdrawableSun || '0') : amount)
+    const selectedResource = options.resource || resourceType
+    const recipientAddress = action === 'transfer' ? String(options.recipientAddress || transferRecipient).trim() : ownerAddress
+    if (action === 'transfer' && (!tronWeb.isAddress(recipientAddress) || recipientAddress === wallet.address)) {
+      notify('error', 'Invalid TRX recipient', 'Enter a different valid TRON Mainnet address.')
+      return false
+    }
+    let amountSun
+    try { amountSun = parseTrx(selectedAmount) } catch (error) {
+      notify('error', 'Invalid resource amount', error.message)
+      return false
+    }
+    if (['stake', 'delegate', 'undelegate', 'unstake'].includes(action) && amountSun < SUN) {
+      notify('error', 'Minimum resource amount', 'Use at least 1 TRX for staking or resource delegation.')
+      return false
+    }
+    const available = BigInt(snapshot?.trxSun || '0')
+    let protectedReserveSun
+    try { protectedReserveSun = BigInt(parseTrx(String(sponsorApiStatus?.feePolicy?.protectedReserveTrx || '2'))) }
+    catch {
+      notify('error', 'Invalid Sponsor reserve policy', 'The Resource API returned an invalid protected TRX reserve.')
+      return false
+    }
+    const requiredLiquidSun = (['stake', 'topup', 'transfer'].includes(action) ? BigInt(amountSun) : 0n) + protectedReserveSun
+    if (available < requiredLiquidSun) {
+      notify('error', 'Insufficient protected TRX reserve', 'The Sponsor Wallet must retain the configured liquid reserve in addition to the requested operation amount.')
+      return false
+    }
+    if (action === 'delegate') {
+      const maxDelegatable = BigInt(selectedResource === 'ENERGY' ? snapshot?.maxEnergyDelegatableSun || '0' : snapshot?.maxBandwidthDelegatableSun || '0')
+      if (BigInt(amountSun) > maxDelegatable) {
+        notify('error', 'Insufficient delegatable stake', 'The requested resource amount exceeds the Sponsor Wallet\'s confirmed Stake 2.0 delegation ceiling.')
+        return false
+      }
+    }
+
+    setBusy(true)
+    try {
+      const operationReference = createIdempotencyKey()
+      const intent = await sponsorApiRequest('/api/sponsor/intent', {
+        method: 'POST', csrfToken: authCsrfToken,
+        body: {
+          operation: action,
+          resource: ['topup', 'withdraw', 'transfer'].includes(action) ? 'TRX' : selectedResource,
+          amountSun: String(amountSun),
+          idempotencyKey: operationReference,
+          ...(action === 'transfer' ? { recipientAddress } : {}),
+        },
+      })
+      if (typeof intent.message !== 'string' || typeof intent.intentId !== 'string' || typeof intent.confirmationPhrase !== 'string') {
+        throw new Error('Sponsor API returned an invalid transaction intent.')
+      }
+      const prepared = await sponsorApiRequest('/api/sponsor/operations/prepare', {
+        method: 'POST', csrfToken: authCsrfToken,
+        body: { intentId: intent.intentId, confirmPhrase: intent.confirmationPhrase },
+      })
+      const unsignedTransaction = prepared?.unsignedTransaction
+      const feePolicy = prepared?.feePolicy
+      const requiredBandwidthFeeSun = String(feePolicy?.requiredBandwidthFeeSun ?? '')
+      const feeReserveSun = String(feePolicy?.reserveSun ?? '')
+      if (!/^(?:0|[1-9][0-9]*)$/.test(requiredBandwidthFeeSun) || !/^[1-9][0-9]*$/.test(feeReserveSun)) {
+        throw new Error('Sponsor API did not return a valid live Bandwidth fee estimate and protected reserve. No signature was requested.')
+      }
+      if (!unsignedTransaction?.txID || !/^[0-9a-f]{64}$/i.test(unsignedTransaction.txID)
+        || typeof unsignedTransaction.raw_data_hex !== 'string'
+        || prepared.sponsorAddress !== wallet.address || prepared.ownerAddress !== recipientAddress
+        || prepared.operation !== action
+        || prepared.resource !== (['topup', 'withdraw', 'transfer'].includes(action) ? 'TRX' : selectedResource)
+        || prepared.amountSun !== String(amountSun)
+        || !Array.isArray(unsignedTransaction.raw_data?.contract)
+        || unsignedTransaction.raw_data.contract.length !== 1) {
+        throw new Error('Sponsor API returned an invalid or mismatched unsigned Mainnet transaction.')
+      }
+      const expiration = Number(unsignedTransaction.raw_data?.expiration || 0)
+      if (!Number.isSafeInteger(expiration) || expiration <= Date.now() + 5_000) {
+        throw new Error('Prepared Sponsor transaction is too close to expiration. Refresh resources and prepare a new operation.')
+      }
+      setLastOperationReference(operationReference)
+      const preparedActivity = {
+        transactionId: '',
+        preparedTransactionId: unsignedTransaction.txID,
+        operationReference,
+        sponsorAddress: wallet.address,
+        receiverAddress: recipientAddress,
+        action,
+        resourceType: ['topup', 'withdraw', 'transfer'].includes(action) ? 'TRX' : selectedResource,
+        stakeEquivalentSun: String(amountSun),
+        status: 'prepared-awaiting-render-signature',
+        createdAt: new Date().toISOString(),
+      }
+      recordActivity(preparedActivity)
+      const latestSponsorStatus = await sponsorApiRequest('/api/sponsor/status')
+      setSponsorApiStatus(latestSponsorStatus)
+      const renderServerSigning = latestSponsorStatus?.signingMode === 'render-server'
+        && latestSponsorStatus?.renderSigningReady === true
+      if (!renderServerSigning) {
+        throw new Error('The Render-managed Sponsor signer is not ready. Browser-local signing is disabled; no signature or broadcast was attempted.')
+      }
+      const result = await sponsorApiRequest('/api/sponsor/operations/submit', {
+        method: 'POST', csrfToken: authCsrfToken,
+        body: { operationReference },
+      })
+      const transactionId = typeof result.transactionId === 'string' ? result.transactionId : ''
+      const verb = ({ stake: 'stake', topup: 'top up', transfer: 'send TRX', delegate: 'delegate', undelegate: 'reclaim delegation', unstake: 'initiate unstaking', withdraw: 'withdraw matured TRX' })[action] || action
+      if (transactionId) {
+        setLastTx(transactionId)
+        recordSecurityEvent(wallet.address, 'Sponsor transaction submitted by Render Resource API', action + ' · ' + transactionId)
+        setLastOperationReference(result.solidified || result.operationStatus === 'failed' ? '' : (result.operationReference || operationReference))
+        const event = {
+          transactionId, operationReference: result.operationReference || operationReference,
+          sponsorAddress: wallet.address, receiverAddress: recipientAddress, action,
+          resourceType: ['topup', 'withdraw', 'transfer'].includes(action) ? 'TRX' : selectedResource,
+          stakeEquivalentSun: String(amountSun),
+          status: result.solidified ? (action === 'delegate' ? 'solidified-mainnet-verified' : 'solidified-mainnet-confirmed') : result.broadcast ? 'broadcast-pending-verification' : 'signed-not-broadcast',
+          blockNumber: result.confirmationBlock || null, createdAt: new Date().toISOString(),
+        }
+        recordActivity(event)
+        if (action === 'delegate') setLastDelegation(result.solidified || !result.broadcast ? null : event)
+      }
+      if (!transactionId && result.operationStatus === 'failed') {
+        recordActivity({ ...preparedActivity, status: result.resultCode || 'failed' })
+        setLastOperationReference('')
+      }
+      if (result.success && result.solidified) {
+        notify('success', verb[0].toUpperCase() + verb.slice(1) + ' confirmed on Mainnet', 'Solidified transaction: ' + transactionId)
+      } else if (result.broadcast || result.operationStatus === 'broadcast-unknown') {
+        notify('info', 'Sponsor transaction awaiting solidification', 'Transaction ID: ' + (transactionId || 'pending reconciliation') + '. Do not submit it again; reconcile the existing operation.')
+      } else {
+        throw new Error(result.resultCode || result.error || 'Sponsor transaction was not broadcast.')
+      }
+      await refresh({ quiet: true })
+      return result.success === true && result.solidified === true
+    } catch (error) {
+      notify('error', 'Sponsor Resource API operation failed', error instanceof Error ? error.message : 'The Sponsor transaction was not completed.')
+      return false
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function runResourceAutomation(resource) {
+    if (!wallet || !tronWeb || busy) return
+    if (!snapshot?.checkedAt) {
+      notify('info', 'Live resource snapshot required', 'Refresh Sponsor and Owner Mainnet resources before provisioning.')
+      return
+    }
+    const checkedAt = Date.parse(snapshot.checkedAt)
+    if (!Number.isFinite(checkedAt) || Date.now() - checkedAt > 90_000) {
+      await refresh({ quiet: true })
+      notify('info', 'Resource snapshot refreshed', 'Review the new live snapshot, then run the provisioning check again. No transaction was sent.')
+      return
+    }
+    if (sponsorApiStatus?.transactionExecutionAvailable !== true) {
+      notify('error', 'Sponsor execution is not ready', 'The shared application session, Render Sponsor signer, resource preflight and Mainnet execution gates must all be ready.')
+      return
+    }
+    try {
+      const protectedReserveSun = parseTrx(String(sponsorApiStatus?.feePolicy?.protectedReserveTrx || '2'))
+      const target = resource === 'ENERGY' ? energyTarget : bandwidthTarget
+      const ownerAvailable = resource === 'ENERGY' ? snapshot.ownerEnergyAvailable : snapshot.ownerBandwidthAvailable
+      const maxDelegatableSun = resource === 'ENERGY' ? snapshot.maxEnergyDelegatableSun : snapshot.maxBandwidthDelegatableSun
+      const plan = planSponsorResourceProvisioning({
+        resource, target,
+        ownerAvailable: String(Math.max(0, Math.floor(Number(ownerAvailable || 0)))),
+        maxDelegatableSun: String(maxDelegatableSun || '0'),
+        sponsorBalanceSun: String(snapshot.trxSun || '0'),
+        protectedReserveSun: String(protectedReserveSun),
+        network: {
+          totalEnergyLimit: snapshot.totalEnergyLimit, totalEnergyWeight: snapshot.totalEnergyWeight,
+          totalNetLimit: snapshot.totalNetLimit, totalNetWeight: snapshot.totalNetWeight,
+        },
+        stakingEnabled: sponsorApiStatus?.stakingPolicy?.enabled === true,
+      })
+      if (plan.reason === 'target-met') {
+        notify('success', resource + ' target already met', 'The latest live Owner resource snapshot meets the configured target. No transaction is needed.')
+        return
+      }
+      if (!plan.ready || !plan.action || !plan.amountSun) {
+        notify('error', 'Resource provisioning blocked', plan.message || ('No safe ' + resource + ' action is available: ' + plan.reason + '. No transaction was sent.'))
+        return
+      }
+      const amountTrx = formatSunAsTrx(plan.amountSun)
+      const confirmed = await submitResourceTransaction(plan.action, { amount: amountTrx, resource })
+      if (confirmed && plan.action === 'stake') {
+        notify('info', 'Stake confirmed — delegation is next', 'The stake transaction is solidified. Run the provisioning check again after the refreshed Mainnet resource snapshot; the app will not assume new capacity before verifying it.')
+      } else if (confirmed && plan.action === 'delegate') {
+        notify('success', 'Owner resource delegation confirmed', 'The Sponsor delegation is solidified. Refresh Owner resource state before starting deployment or another contract write.')
+      }
+    } catch (error) {
+      notify('error', 'Resource planning failed closed', error instanceof Error ? error.message : 'Could not prepare a safe Mainnet resource action.')
+    }
+  }
+
+  async function cancelLastPreparedOperation() {
+    if (!wallet || !lastOperationReference || busy) return
+    const local = activity.find(item => item.operationReference === lastOperationReference)
+    if (local?.status !== 'prepared-awaiting-render-signature') return
+    setBusy(true)
+    try {
+      await sponsorApiRequest('/api/sponsor/operations/cancel', {
+        method: 'POST', csrfToken: authCsrfToken, body: { operationReference: lastOperationReference },
+      })
+      recordActivity({ ...local, status: 'cancelled-before-signing' })
+      setLastOperationReference('')
+      notify('success', 'Unsigned Sponsor reservation cancelled', 'No Sponsor signature or broadcast was submitted.')
+    } catch (error) {
+      notify('error', 'Sponsor cancellation unavailable', error instanceof Error ? error.message : 'The unsigned reservation could not be cancelled.')
+    } finally { setBusy(false) }
+  }
+
+  async function reconcileLastSponsorOperation() {
+    if (!wallet || !tronWeb || !lastOperationReference || busy) return
+    const local = activity.find(item => item.operationReference === lastOperationReference)
+    setBusy(true)
+    try {
+      const result = await sponsorApiRequest('/api/sponsor/operations/' + encodeURIComponent(lastOperationReference))
+      const operation = result.operation || {}
+      if (operation.status === 'confirmed') {
+        const confirmed = {
+          ...(local || {}),
+          transactionId: operation.transaction_id || local?.transactionId || '',
+          operationReference: lastOperationReference,
+          sponsorAddress: operation.sponsor_address || wallet.address,
+          receiverAddress: ['stake', 'unstake', 'withdraw'].includes(operation.operation) ? (operation.sponsor_address || wallet.address) : (operation.recipient_address || operation.owner_address || ownerAddress),
+          action: operation.operation || local?.action,
+          resourceType: operation.resource || local?.resourceType,
+          stakeEquivalentSun: operation.amount_sun || local?.stakeEquivalentSun,
+          status: operation.operation === 'delegate' ? 'solidified-mainnet-verified' : 'solidified-mainnet-confirmed',
+          blockNumber: operation.confirmation_block || null,
+          verifiedAt: new Date().toISOString(),
+        }
+        recordActivity(confirmed)
+        setLastDelegation(null)
+        setLastOperationReference('')
+        notify('success', 'Sponsor operation reconciled', 'The existing transaction is confirmed in solidified TRON Mainnet state.')
+        await refresh({ quiet: true })
+      } else if (operation.status === 'failed') {
+        recordActivity({ ...(local || {}), transactionId: operation.transaction_id || local?.transactionId || '', operationReference: lastOperationReference, status: operation.result_code || 'failed' })
+        setLastOperationReference('')
+        notify('info', 'Sponsor operation closed', 'The ledger reports ' + String(operation.result_code || 'failed') + '. No replacement transaction was created.')
+      } else {
+        if (['signed-not-broadcast', 'broadcast-unknown'].includes(operation.status)) {
+          recordActivity({ ...(local || {}), transactionId: operation.transaction_id || local?.transactionId || '', operationReference: lastOperationReference, status: operation.status })
+        }
+        notify('info', 'Sponsor operation still pending', 'Ledger status: ' + String(operation.status || 'unknown') + '. Do not create a replacement operation.')
+      }
+    } catch (error) {
+      notify('error', 'Sponsor reconciliation unavailable', error instanceof Error ? error.message : 'Could not reconcile the saved Sponsor operation.')
+    } finally { setBusy(false) }
+  }
 
   const lockWallet = useCallback((reason = 'manual') => {
     const address = wallet?.address || managedSponsorAddress
