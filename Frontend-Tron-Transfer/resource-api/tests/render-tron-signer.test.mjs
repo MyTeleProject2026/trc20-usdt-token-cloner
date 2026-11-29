@@ -11,6 +11,7 @@ const sponsorKey = '0x' + '22'.repeat(32)
 const addressFor = key => tronWeb.address.fromHex('41' + computeAddress(new SigningKey(key).publicKey).slice(2))
 const OWNER = addressFor(ownerKey)
 const SPONSOR = addressFor(sponsorKey)
+const OTHER = addressFor('0x' + '33'.repeat(32))
 const env = {
   TRON_RENDER_SIGNING_ENABLED: 'true',
   TRON_OWNER_ADDRESS: OWNER,
@@ -28,7 +29,7 @@ test('Render signer validates two distinct role keys against the existing Owner 
 test('Render signer fails closed when either role key is absent, shared, or mismatched', () => {
   assert.throws(() => assertRenderSignerConfiguration({ role: 'owner', env: { ...env, SPONSOR_MAINNET_PRIVATE_KEY: '' }, tronWeb }), /RENDER_SIGNER_KEY_NOT_CONFIGURED:sponsor/)
   assert.throws(() => assertRenderSignerConfiguration({ role: 'owner', env: { ...env, SPONSOR_MAINNET_PRIVATE_KEY: ownerKey }, tronWeb }), /RENDER_SIGNER_ROLE_KEYS_MUST_BE_DISTINCT/)
-  assert.throws(() => assertRenderSignerConfiguration({ role: 'owner', env: { ...env, TRON_OWNER_ADDRESS: SPONSOR }, tronWeb }), /RENDER_OWNER_SIGNER_ADDRESS_MISMATCH/)
+  assert.throws(() => assertRenderSignerConfiguration({ role: 'owner', env: { ...env, TRON_OWNER_ADDRESS: OTHER }, tronWeb }), /RENDER_OWNER_SIGNER_ADDRESS_MISMATCH/)
 })
 
 test('Render signer remains disabled unless the explicit Render signing flag is enabled', () => {
