@@ -20,11 +20,10 @@ test('TRӾ workspace exposes dedicated owner-admin pages and one Mainnet deploym
   assert.ok(panel.includes("apiRequest('/api/owner/deployment/readiness')"))
   assert.ok(panel.includes("'/api/owner/deployment/prepare'"))
   assert.ok(panel.includes("'/api/owner/deployment/confirm'"))
-  assert.ok(panel.includes('separate transaction-specific phrase is required before any broadcast'))
   assert.ok(panel.includes("'/api/owner/deployment/broadcast'"))
-  assert.ok(panel.includes('The local Owner signature was verified and durably saved. No Mainnet broadcast was attempted.'))
-  assert.ok(panel.includes('signer.trx.sign(deploymentOperation.unsignedTransaction)'))
-  assert.ok(panel.includes('signer.trx.sign(pendingOperation.unsignedTransaction)'))
+  assert.ok(panel.includes("'/api/owner/deployment/broadcast'"))
+  assert.ok(panel.includes('The Render Owner signature was verified and durably saved. Broadcast remains subject to the Mainnet execution gates.'))
+  assert.doesNotMatch(panel, /signer\.trx\.sign/)
   assert.doesNotMatch(panel, /deployContractWithOwnerSigner|sendAndVerifyContractCall|tronWeb\.trx\.sign|sendRawTransaction/)
   assert.ok(panel.includes('verifyTRAXTokenContract'))
   assert.ok(panel.includes("activePage = 'home'"))
@@ -54,36 +53,21 @@ test('TRӾ frontend uses Mainnet deployment gates and validates the signer befor
   const client = await read('../src/trax-mainnet.mjs')
   for (const value of [
     "TRON_MAINNET_HOST = 'https://api.trongrid.io'",
-    'MAINNET_DEPLOYMENT_SIGNING_ENABLED = true',
-    'MAINNET_DEPLOYMENT_BROADCAST_ENABLED = true',
-    'assertTransactionIntegrity(tronWeb, unsigned',
-    'verifyTransactionSigner(tronWeb, signedTransaction, wallet.address)',
-    'assertTransactionPermission(tronWeb, signedTransaction, wallet.address)',
-    'sendRawTransaction(signedTransaction)',
+    'MAINNET_DEPLOYMENT_SIGNING_ENABLED = false',
+    'MAINNET_DEPLOYMENT_BROADCAST_ENABLED = false',
+    'BROWSER_SIDE_DEPLOYMENT_DISABLED',
+    'BROWSER_SIDE_CONTRACT_SIGNING_DISABLED',
+    'BROWSER_SIDE_NATIVE_TRX_SIGNING_DISABLED',
   ]) assert.ok(client.includes(value), 'missing deployment guard: ' + value)
-  assert.ok(client.indexOf('assertTransactionPermission(tronWeb, signedTransaction, wallet.address)')
-    < client.indexOf('sendRawTransaction(signedTransaction)'))
+  assert.doesNotMatch(client, /\.trx\.sign\(|\.trx\.sendRawTransaction\(/)
 })
 
-test('Mainnet deployment signs a canonical FullNode transaction, not a locally encoded wallet-builder payload', async () => {
+test('Mainnet deployment browser signing is disabled in favor of the authenticated Render Resource API', async () => {
   const client = await read('../src/trax-mainnet.mjs')
-  const start = client.indexOf('export async function deployContractWithOwnerSigner')
-  const end = client.indexOf('\nexport async function ', start + 40)
-  const deployment = client.slice(start, end > start ? end : undefined)
-  assert.ok(deployment.includes('createMainnetDeploymentTransaction(tronWeb, options, wallet.address)'))
-  assert.ok(!deployment.includes('createMainnetDeploymentTransaction(walletTronWeb, options, wallet.address)'))
-  assert.ok(deployment.includes('walletTronWeb.trx.sign(walletTransaction)'))
-  assert.ok(deployment.includes('walletTronWeb.trx.sendRawTransaction(signedTransaction)'))
-  assert.ok(deployment.includes('walletTxCheck'))
-  assert.ok(deployment.includes('const finalResourceSnapshot = await readResources(tronWeb, wallet.address)'))
-  assert.ok(deployment.includes('safetyMarginBps: 12500'))
-  assert.ok(deployment.indexOf('const finalResourceSnapshot = await readResources(tronWeb, wallet.address)')
-    < deployment.indexOf('walletTronWeb.trx.sign(walletTransaction)'))
-  assert.ok(deployment.includes('const preBroadcastResourceSnapshot = await readResources(tronWeb, wallet.address)'))
-  assert.ok(deployment.indexOf('const preBroadcastResourceSnapshot = await readResources(tronWeb, wallet.address)')
-    > deployment.indexOf('walletTronWeb.trx.sign(walletTransaction)'))
-  assert.ok(deployment.indexOf('assertZeroTrxBurnBudget(preBroadcastBudget)')
-    < deployment.indexOf('walletTronWeb.trx.sendRawTransaction(signedTransaction)'))
+  assert.ok(client.includes('BROWSER_SIDE_DEPLOYMENT_DISABLED'))
+  assert.ok(client.includes('BROWSER_SIDE_CONTRACT_SIGNING_DISABLED'))
+  assert.ok(client.includes('BROWSER_SIDE_NATIVE_TRX_SIGNING_DISABLED'))
+  assert.doesNotMatch(client, /\.trx\.sign\(|\.trx\.sendRawTransaction\(/)
 })
 
 test('Owner and Sponsor workspaces do not depend on injected TRON wallet providers', async () => {
@@ -92,8 +76,8 @@ test('Owner and Sponsor workspaces do not depend on injected TRON wallet provide
   const sponsor = await read('../src/SponsorWalletManager.jsx')
   assert.ok(app.includes('OwnerWalletAccess'))
   assert.ok(app.includes('SponsorWalletManager'))
-  assert.ok(ownerAccess.includes('encrypted-local-owner-vault'))
-  assert.ok(ownerAccess.includes('no TronLink connection required'))
+  assert.ok(ownerAccess.includes("signerType: 'render-server-owner'"))
+  assert.ok(ownerAccess.includes('No private key, mnemonic, keystore or wallet-unlock password is requested in this browser.'))
   for (const source of [app, ownerAccess, sponsor]) {
     assert.doesNotMatch(source, /tronlink-provider|requestTronLinkConnection|discoverTronLinkProvider/)
   }
