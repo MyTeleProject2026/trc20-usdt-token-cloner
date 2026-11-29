@@ -1070,6 +1070,7 @@ export function createSponsorResourceApi({
       const managedSigningRequested = env.TRON_RENDER_SIGNING_ENABLED === 'true' || env.TRON_KMS_SIGNING_ENABLED === 'true'
       const managedSigningAvailable = managedSigningRequested && kmsSigningStatus().ready && typeof kmsSigner?.signPreparedTransaction === 'function'
       if (managedSigningRequested && !managedSigningAvailable) return reply(res, 503, { success: false, error: env.TRON_RENDER_SIGNING_ENABLED === 'true' ? 'sponsor-render-signer-unavailable' : 'sponsor-kms-signer-unavailable' }, origin)
+      if (managedSigningAvailable && body.signedTransaction !== undefined) return reply(res, 400, { success: false, error: 'sponsor-managed-signer-does-not-accept-client-signature' }, origin)
       if (!rateLimit(req, 'submit', 3)) return reply(res, 429, { success: false, error: 'rate-limited' }, origin)
       let body
       try { body = await readBody(req, 64_000) } catch (error) { return reply(res, error.status || 400, { success: false, error: error.message }, origin) }
