@@ -1073,7 +1073,7 @@ export default function SponsorWalletManager({ activePage = 'sponsor', onNavigat
           <div><small>UNFREEZE PENDING</small><strong>{snapshot ? formatSunAsTrx(snapshot.pendingUnfreezeSun) + ' TRX' : '—'}</strong></div>
           <div><small>MATURED WITHDRAWABLE</small><strong>{snapshot ? formatSunAsTrx(snapshot.withdrawableSun) + ' TRX' : '—'}</strong></div>
         </div>
-        <p className="sponsor-muted">Live Mainnet snapshot: {snapshot?.checkedAt ? new Date(snapshot.checkedAt).toLocaleString() : 'not yet checked'} · refreshed every 90 seconds while this workspace is unlocked.</p>
+        <p className="sponsor-muted">Live Mainnet snapshot: {snapshot?.checkedAt ? new Date(snapshot.checkedAt).toLocaleString() : 'not yet checked'} · refreshed every 90 seconds while this workspace is active.</p>
         <div className="sponsor-resource-controls">
           <label className="sponsor-field">Amount (TRX)<input inputMode="decimal" value={amount} onChange={event => setAmount(event.target.value)}/></label>
           <label className="sponsor-field">Resource<select value={resourceType} onChange={event => setResourceType(event.target.value)}><option value="ENERGY">Energy</option><option value="BANDWIDTH">Bandwidth</option></select></label>
