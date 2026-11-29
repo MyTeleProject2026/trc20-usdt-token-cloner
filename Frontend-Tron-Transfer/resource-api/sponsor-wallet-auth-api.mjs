@@ -89,12 +89,10 @@ export function createSponsorWalletAuthApi({ env = process.env, database, send, 
   async function audit(db, type, outcome, metadata = {}) {
     await db.query('INSERT INTO public.tron_transfer_wallet_auth_audit (wallet_role,event_type,outcome,metadata) VALUES ($1,$2,$3,$4::jsonb)', ['sponsor', type, outcome, JSON.stringify(metadata)])
   }
-  async function issueSession(db, res, sessionGroupId) {
-    if (!sessionGroupId) throw Object.assign(new Error('OWNER_ADMIN_SESSION_REQUIRED'), { status: 401 })
-    const secret = createWalletSessionSecrets()
-    await db.query('INSERT INTO public.tron_transfer_wallet_sessions (wallet_role,token_hash,csrf_hash,session_group_id,expires_at) VALUES ($1,$2,$3,$4,now()+interval \'8 hours\')', ['sponsor', secret.tokenHash, secret.csrfHash, sessionGroupId])
-    setSessionCookies(res, secret.sessionToken, secret.csrfToken)
-    return { csrfToken: secret.csrfToken, expiresInSeconds: SESSION_MS / 1000 }
+  async function issueSession(req) {
+    const csrfToken = cookieValue(req, 'tron_app_csrf')
+    if (!csrfToken) throw Object.assign(new Error('APPLICATION_CSRF_COOKIE_REQUIRED'), { status: 401 })
+    return { csrfToken, applicationSession: true, expiresInSeconds: SESSION_MS / 1000 }
   }
   async function authenticateOwnerSessionForSponsorEnrollment(req, db) {
     const ownerToken = cookieValue(req, 'tron_app_session')
@@ -199,11 +197,7 @@ export function createSponsorWalletAuthApi({ env = process.env, database, send, 
           if (!report.sponsor.ready || !report.owner.ready || !report.identitiesDistinct) { send(res, 503, { success: false, error: 'OWNER_SPONSOR_IDENTITY_SEPARATION_REQUIRED' }, origin); return true }
           const ownerSession = await authenticateOwnerSessionForSponsorEnrollment(req, db)
           if (!ownerSession || ownerSession.address !== report.owner.address) { send(res, 401, { success: false, error: 'OWNER_ADMIN_SESSION_REQUIRED' }, origin); return true }
-          if (!ownerSession.passwordHash || !ownerSession.passwordSalt) { send(res, 503, { success: false, error: 'OWNER_ADMIN_VERIFIER_UNAVAILABLE' }, origin); return true }
-          if (!await verifyWalletPassword(input.password, {
-            passwordHash: ownerSession.passwordHash, passwordSalt: ownerSession.passwordSalt,
-            passwordAlgorithm: ownerSession.passwordAlgorithm, passwordParams: ownerSession.passwordParams,
-          })) { send(res, 401, { success: false, error: 'OWNER_ADMIN_CREDENTIAL_MISMATCH' }, origin); return true }
+          const sponsorVerifier = await hashWalletPassword(randomBytes(32).toString('base64url'))
           const client = await db.connect()
           try {
             await client.query('BEGIN')
@@ -215,11 +209,14 @@ export function createSponsorWalletAuthApi({ env = process.env, database, send, 
             }
             await client.query(`INSERT INTO public.tron_transfer_wallet_accounts
               (wallet_role,wallet_address,password_hash,password_salt,password_algorithm,password_params)
-              VALUES ('sponsor',$1,$2,$3,$4,$5::jsonb)`, [report.sponsor.address, ownerSession.passwordHash, ownerSession.passwordSalt, ownerSession.passwordAlgorithm, JSON.stringify(ownerSession.passwordParams)])
+              VALUES ('sponsor',$1,$2,$3,'scrypt',$4::jsonb)`, [
+                report.sponsor.address, sponsorVerifier.passwordHash, sponsorVerifier.passwordSalt,
+                JSON.stringify(sponsorVerifier.passwordParams),
+              ])
             await client.query('COMMIT')
           } catch (error) { await client.query('ROLLBACK'); throw error } finally { client.release() }
           await audit(db, 'enrollment_succeeded', 'success')
-          const session = await issueSession(db, res, ownerSession.sessionGroupId)
+          const session = await issueSession(req)
           send(res, 201, { success: true, enrolled: true, role: 'sponsor', address: report.sponsor.address, session }, origin); return true
         }
         if (url.pathname === '/api/wallet-auth/sponsor/login' && req.method === 'POST') {
