@@ -495,6 +495,7 @@ test('managed Owner Admin authorization for Sponsor bootstrap requires the CSRF-
       assert.equal(options.requireCsrf, true)
       const valid = req.headers['x-test-application-session'] === 'application-session-fixture'
         && String(req.headers.cookie || '').includes('tron_app_session=application-session')
+        && String(req.headers.cookie || '').includes('tron_app_csrf=application-csrf-proof')
         && req.headers['x-csrf-token'] === 'application-csrf-proof'
         && req.headers.origin === 'https://tron-transfer.onrender.com'
       return valid ? { address: OWNER, sessionId: 9 } : null
@@ -502,7 +503,7 @@ test('managed Owner Admin authorization for Sponsor bootstrap requires the CSRF-
   })
   const body = { confirm: 'INITIALIZE_SPONSOR_LEDGER_SCHEMA' }
   const denied = await call(api, 'POST', '/api/sponsor/ledger/bootstrap', body, null, '', {
-    headers: { cookie: 'tron_app_session=application-session' },
+    headers: { cookie: 'tron_app_session=application-session; tron_app_csrf=application-csrf-proof' },
   })
   assert.equal(denied.status, 401)
   assert.equal(schemaCreated, false)
