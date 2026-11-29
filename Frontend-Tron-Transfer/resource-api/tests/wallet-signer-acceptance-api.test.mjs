@@ -221,7 +221,7 @@ test('Render Owner and Sponsor signer identity checks are role-session bound and
   })
   for (const [role, address, sessionId] of [['owner', owner, 11], ['sponsor', sponsor, 22]]) {
     const url = new URL('https://api.test/api/wallet-auth/' + role + '/signer-identity')
-    await api.handle(makeRequest('GET'), {}, url, origin)
+    await api.handle(makeRequest('GET', role === 'owner' ? { origin, 'x-owner-csrf-token': 'owner-csrf' } : { origin, 'x-csrf-token': 'sponsor-csrf' }), {}, url, origin)
     const result = replies.pop()
     assert.equal(result.status, 200)
     assert.equal(result.payload.verified, true)
@@ -244,14 +244,14 @@ test('Render signer identity mismatch or missing Neon audit fails closed', async
   const mismatch = makeApi({
     managedSigner: { verifyWalletIdentity: async role => ({ address: role === 'owner' ? sponsor : sponsor }) },
   })
-  await mismatch.api.handle(makeRequest('GET'), {}, new URL('https://api.test/api/wallet-auth/owner/signer-identity'), origin)
+  await mismatch.api.handle(makeRequest('GET', { origin, 'x-owner-csrf-token': 'owner-csrf' }), {}, new URL('https://api.test/api/wallet-auth/owner/signer-identity'), origin)
   assert.equal(mismatch.replies.pop().status, 403)
 
   const noAudit = makeApi({
     managedSigner: { verifyWalletIdentity: async role => ({ address: role === 'owner' ? owner : sponsor }) },
     recordAcceptance: async () => false,
   })
-  await noAudit.api.handle(makeRequest('GET'), {}, new URL('https://api.test/api/wallet-auth/sponsor/signer-identity'), origin)
+  await noAudit.api.handle(makeRequest('GET', { origin, 'x-csrf-token': 'sponsor-csrf' }), {}, new URL('https://api.test/api/wallet-auth/sponsor/signer-identity'), origin)
   const result = noAudit.replies.pop()
   assert.equal(result.status, 503)
   assert.equal(result.payload.auditRecorded, false)
@@ -263,6 +263,15 @@ test('Render signer identity route stays unavailable when the explicit server-si
     env: { TRON_RENDER_SIGNING_ENABLED: 'false' },
     managedSigner: { verifyWalletIdentity: async () => ({ address: owner }) },
   })
-  await api.handle(makeRequest('GET'), {}, new URL('https://api.test/api/wallet-auth/owner/signer-identity'), origin)
+  await api.handle(makeRequest('GET', { origin, 'x-owner-csrf-token': 'owner-csrf' }), {}, new URL('https://api.test/api/wallet-auth/owner/signer-identity'), origin)
   assert.equal(replies.pop().status, 423)
+})
+
+
+test('Render signer identity audit requires role-specific CSRF proof', async () => {
+  const { api, replies } = makeApi({
+    managedSigner: { verifyWalletIdentity: async () => ({ address: owner }) },
+  })
+  await api.handle(makeRequest('GET', { origin }), {}, new URL('https://api.test/api/wallet-auth/owner/signer-identity'), origin)
+  assert.equal(replies.pop().status, 401)
 })
