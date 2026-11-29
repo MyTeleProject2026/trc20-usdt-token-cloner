@@ -335,14 +335,27 @@ export default function TRXMainnetPanel({ wallet, onConnect, activePage = 'home'
     if (!deploymentOperation?.operationId) throw new Error('Prepare or recover a deployment operation first.')
     const result = await wallet.authClient.apiRequest('/api/owner/deployment/' + deploymentOperation.operationId)
     let deployment = result.deployment || {}
-    if (deployment.state === 'signed' && result.broadcastApproval?.transactionId && deploymentExecutionEnabled) {
+    let broadcastApproval = result.broadcastApproval || null
+    if (deployment.state === 'prepared' && deploymentExecutionEnabled) {
+      const signed = await wallet.authClient.apiRequest('/api/owner/deployment/confirm', {
+        method: 'POST', csrf: true,
+        body: {
+          operationId: deployment.operationId || deploymentOperation.operationId,
+          intentSha256: deployment.intentSha256 || deploymentOperation.intentSha256,
+          confirmationPhrase: result.confirmationPhrase || 'CONFIRM TRӾ MAINNET DEPLOYMENT',
+        },
+      })
+      deployment = signed.deployment || { ...deployment, ...signed }
+      broadcastApproval = signed.broadcastApproval || null
+    }
+    if (deployment.state === 'signed' && broadcastApproval?.transactionId && deploymentExecutionEnabled) {
       const broadcast = await wallet.authClient.apiRequest('/api/owner/deployment/broadcast', {
         method: 'POST', csrf: true,
         body: {
-          operationId: deploymentOperation.operationId,
-          intentSha256: deploymentOperation.intentSha256,
-          transactionId: result.broadcastApproval.transactionId,
-          confirmationPhrase: result.broadcastApproval.confirmationPhrase,
+          operationId: deployment.operationId || deploymentOperation.operationId,
+          intentSha256: deployment.intentSha256 || deploymentOperation.intentSha256,
+          transactionId: broadcastApproval.transactionId,
+          confirmationPhrase: broadcastApproval.confirmationPhrase,
         },
       })
       deployment = broadcast.deployment || deployment
