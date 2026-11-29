@@ -480,7 +480,7 @@ export function createSponsorResourceApi({
           { id: 'sponsor-ledger-schema-and-control-row', state: databaseReady ? 'passed' : 'blocked' },
           { id: 'sponsor-ledger-migration-checksum', state: databaseStatus === 'ready' ? 'passed' : 'blocked' },
           { id: 'backup-and-restore-attestation', state: ledgerDurabilityVerified ? 'passed' : 'blocked' },
-          { id: 'sponsor-transaction-engine', state: sponsorEngineReady && readiness.clientSigningAvailable === true ? 'passed' : 'blocked' },
+          { id: 'sponsor-transaction-engine', state: sponsorEngineReady && readiness.broadcastAvailable === true ? 'passed' : 'blocked' },
           { id: 'managed-signing-mode-configuration', state: managedStatus.ready ? 'passed' : 'blocked' },
           { id: 'mainnet-transaction-engine', state: readiness.enabled === true && readiness.broadcastAvailable === true ? 'passed' : 'blocked' },
           { id: 'sponsor-session-authentication', state: typeof authenticateManagedSession === 'function' ? 'passed' : 'blocked' },
