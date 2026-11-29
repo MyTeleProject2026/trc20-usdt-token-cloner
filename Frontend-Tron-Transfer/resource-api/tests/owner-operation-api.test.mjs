@@ -580,6 +580,24 @@ test('Owner confirmation refuses execution when the Render signer is unavailable
   assert.equal(fixture.counts.broadcast, 0)
 })
 
+test('Owner confirmation rejects browser-supplied signatures even when the Render signer is ready', async () => {
+  let signerCalls = 0
+  const fixture = makeExecutionFixture({
+    env: { TRON_RENDER_SIGNING_ENABLED: 'true' },
+    managedSignerReadyOverride: () => true,
+    managedSigner: { async signPreparedTransaction() { signerCalls += 1; throw new Error('must not sign client payload') } },
+  })
+  await fixture.api.handle(request('POST', {
+    confirmationPhrase: 'CONFIRM TRON MAINNET OWNER OPERATION',
+    intentSha256: fixture.intentSha256,
+    contractAddress: contract,
+    signedTransaction: { txID: 'b'.repeat(64), raw_data_hex: 'ab'.repeat(32), signature: ['a'.repeat(130)] },
+  }), response(), new URL('https://api.test/api/owner/operations/a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11/confirm'), 'https://tron-transfer.onrender.com')
+  assert.equal(fixture.replies[0].status, 400)
+  assert.equal(fixture.replies[0].payload.error, 'OWNER_RENDER_SIGNER_DOES_NOT_ACCEPT_CLIENT_SIGNATURE')
+  assert.equal(signerCalls, 0)
+  assert.equal(fixture.counts.broadcast, 0)
+})
 test('Owner confirmation rejects a mismatched intent hash before claiming or signing', async () => {
   const fixture = makeExecutionFixture()
   await fixture.api.handle(request('POST', {
