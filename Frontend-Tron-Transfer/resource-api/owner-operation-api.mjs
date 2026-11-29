@@ -791,22 +791,15 @@ export function createOwnerOperationApi({
           return reply(res, 409, { success: false, error: operation.operation_type === 'usdt-transfer' ? 'OWNER_USDT_CONTRACT_ADDRESS_NOT_OFFICIAL' : 'OWNER_OPERATION_CONTRACT_ADDRESS_MISMATCH', retryAllowed: false }, origin)
         }
         const preparedUnsigned = operation.receipt?.unsignedTransaction
-        const signedCandidate = input.signedTransaction
-        const managedSigningRequestedNow = managedSigningRequested()
-        const managedSigningAvailable = managedSigningRequestedNow && managedSigningReady()
-        if (managedSigningRequestedNow && !managedSigningAvailable) {
+        const managedSigningAvailable = managedSigningReady()
+        if (!managedSigningAvailable) {
           return reply(res, 503, { success: false, error: 'OWNER_RENDER_SIGNER_UNAVAILABLE', retryAllowed: false }, origin)
         }
-        if (managedSigningAvailable && signedCandidate !== undefined) {
+        if (input.signedTransaction !== undefined) {
           return reply(res, 400, { success: false, error: 'OWNER_MANAGED_SIGNER_DOES_NOT_ACCEPT_CLIENT_SIGNATURE', retryAllowed: false }, origin)
         }
-        const clientSignatureValid = signedCandidate && typeof signedCandidate === 'object' && !Array.isArray(signedCandidate)
-          && Array.isArray(signedCandidate.signature) && signedCandidate.signature.length === 1
-          && /^[0-9a-f]{130}$/i.test(String(signedCandidate.signature[0] || ''))
-          && String(signedCandidate.txID || '').toLowerCase() === String(preparedUnsigned?.txID || '').toLowerCase()
-          && String(signedCandidate.raw_data_hex || '').toLowerCase() === String(preparedUnsigned?.raw_data_hex || '').toLowerCase()
-        if (!preparedUnsigned || (!managedSigningAvailable && !clientSignatureValid)) {
-          return reply(res, 409, { success: false, error: 'OWNER_SIGNED_TRANSACTION_MISMATCH', retryAllowed: true }, origin)
+        if (!preparedUnsigned) {
+          return reply(res, 409, { success: false, error: 'OWNER_PREPARED_TRANSACTION_MISSING', retryAllowed: false }, origin)
         }
         let claimed
         try { claimed = await ledger.claimConfirmation(operationId, String(env.TRON_OWNER_ADDRESS || '')) }
@@ -859,14 +852,11 @@ export function createOwnerOperationApi({
             if (migration.rows?.[0]?.checksum !== OWNER_NATIVE_TRX_MIGRATION_SHA256) fail('OWNER_NATIVE_TRX_MIGRATION_NOT_APPLIED', 503)
             verifyOwnerNativeTrxTransferIntent({ tronWeb, transaction: unsigned, ownerAddress, recipientAddress: normalized.args[0], amountSun: normalized.args[1] })
           }
-          let signed = signedCandidate
-          if (managedSigningAvailable) {
-            const managedResult = await managedSigner.signPreparedTransaction({ role: 'owner', transaction: unsigned })
-            if (managedResult?.signerAddress !== ownerAddress || !managedResult?.signedTransaction) {
-              fail('OWNER_MANAGED_SIGNER_IDENTITY_MISMATCH', 503)
-            }
-            signed = managedResult.signedTransaction
+          const managedResult = await managedSigner.signPreparedTransaction({ role: 'owner', transaction: unsigned })
+          if (managedResult?.signerAddress !== ownerAddress || !managedResult?.signedTransaction) {
+            fail('OWNER_MANAGED_SIGNER_IDENTITY_MISMATCH', 503)
           }
+          const signed = managedResult.signedTransaction
           await verifySignedTransaction(tronWeb, signed, ownerAddress)
           if (normalized.operationType === 'usdt-transfer') verifyUsdtTransferIntent({ tronWeb, transaction: signed, ownerAddress, contractAddress: claimed.contract_address, recipientAddress: normalized.args[0], amountBaseUnits: normalized.args[1] })
           if (normalized.operationType === 'trx-transfer') verifyOwnerNativeTrxTransferIntent({ tronWeb, transaction: signed, ownerAddress, recipientAddress: normalized.args[0], amountSun: normalized.args[1] })
