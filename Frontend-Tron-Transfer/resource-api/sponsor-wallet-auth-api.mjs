@@ -94,19 +94,10 @@ export function createSponsorWalletAuthApi({ env = process.env, database, send, 
     if (!csrfToken) throw Object.assign(new Error('APPLICATION_CSRF_COOKIE_REQUIRED'), { status: 401 })
     return { csrfToken, applicationSession: true, expiresInSeconds: SESSION_MS / 1000 }
   }
-  async function authenticateOwnerSessionForSponsorEnrollment(req, db) {
-    const ownerToken = cookieValue(req, 'tron_app_session')
-    const tokenHash = hashWalletSessionToken(ownerToken)
-    if (!tokenHash) return null
-    const result = await db.query(`SELECT s.session_id,s.session_group_id,a.wallet_address,
-        a.password_hash,a.password_salt,a.password_algorithm,a.password_params
-      FROM public.tron_transfer_wallet_sessions s
-      JOIN public.tron_transfer_wallet_accounts a USING(wallet_role)
-      WHERE s.wallet_role='owner' AND s.token_hash=$1 AND s.revoked_at IS NULL
-        AND s.expires_at>now() AND a.enabled=true`, [tokenHash])
-    const session = result.rows?.[0]
-    if (!session?.session_group_id) return null
-    return { sessionId: session.session_id, sessionGroupId: session.session_group_id, address: session.wallet_address, passwordHash: session.password_hash, passwordSalt: session.password_salt, passwordAlgorithm: session.password_algorithm, passwordParams: session.password_params }
+  async function authenticateOwnerSessionForSponsorEnrollment(req) {
+    if (typeof authenticateApplicationSession !== 'function') return null
+    try { return await authenticateApplicationSession(req, { requireCsrf: true }) }
+    catch { return null }
   }
 
   async function authenticate(req, db, requireCsrf = false) {
@@ -195,7 +186,7 @@ export function createSponsorWalletAuthApi({ env = process.env, database, send, 
           }
           const report = identity()
           if (!report.sponsor.ready || !report.owner.ready || !report.identitiesDistinct) { send(res, 503, { success: false, error: 'OWNER_SPONSOR_IDENTITY_SEPARATION_REQUIRED' }, origin); return true }
-          const ownerSession = await authenticateOwnerSessionForSponsorEnrollment(req, db)
+          const ownerSession = await authenticateOwnerSessionForSponsorEnrollment(req)
           if (!ownerSession || ownerSession.address !== report.owner.address) { send(res, 401, { success: false, error: 'OWNER_ADMIN_SESSION_REQUIRED' }, origin); return true }
           const sponsorVerifier = await hashWalletPassword(randomBytes(32).toString('base64url'))
           const client = await db.connect()
