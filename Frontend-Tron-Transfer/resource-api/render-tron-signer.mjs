@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto'
 import { SigningKey, computeAddress } from 'ethers'
-import { recoverTronKmsSignature } from './kms-tron-signer.mjs'
+import { recoverTronSignature } from './tron-signature-recovery.mjs'
 
 const ROLE_CONFIG = Object.freeze({
   owner: Object.freeze({ keyEnv: 'TRON_OWNER_PRIVATE_KEY', addressEnv: 'TRON_OWNER_ADDRESS' }),
@@ -83,7 +83,7 @@ export async function createRenderTronSigner({ env = process.env, tronWeb } = {}
       .update(challenge)
       .digest('hex')
     const signature = new SigningKey(config.privateKey).sign('0x' + digest)
-    const recoveredSignature = recoverTronKmsSignature({
+    const recoveredSignature = recoverTronSignature({
       digest, r: signature.r, s: signature.s,
       expectedAddress: config.expectedAddress, tronWeb,
     })
