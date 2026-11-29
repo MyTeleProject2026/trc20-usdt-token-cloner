@@ -632,7 +632,7 @@ export function createSponsorResourceApi({
           renderSigningEnabled: env.TRON_RENDER_SIGNING_ENABLED === 'true',
           renderSigningReady: env.TRON_RENDER_SIGNING_ENABLED === 'true' && managedStatus.ready,
           renderSigningEnabled: false,
-          renderSigningReady: env.TRON_KMS_SIGNING_ENABLED === 'true' && managedStatus.ready,
+          renderSigningReady: env.TRON_RENDER_SIGNING_ENABLED === 'true' && managedStatus.ready,
           signingMode: managedStatus.signingMode,
           transactionExecutionAvailable: managedStatus.ready && localSignerReady && readiness.clientSigningAvailable === true && readiness.enabled === true && readiness.broadcastAvailable === true && ownerWalletEnrolled && sponsorWalletEnrolled && ownerSignerAcceptanceVerified && sponsorSignerAcceptanceVerified && databaseReady && databaseIdentityMatches && !sponsorWritesPaused && Boolean(sessionSecret(env)) && ownerAddressMatches && sponsorIndependent && ledgerDurabilityVerified && env.SPONSOR_WRITES_RELEASE_ENABLED === 'true',
           feePolicy: readiness.feePolicy,
