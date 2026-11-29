@@ -986,6 +986,7 @@ export function createOwnerOperationApi({
             ? { solidified: reconciliation.solidified === true, status: reconciliation.status || 'unknown', blockNumber: reconciliation.blockNumber || null }
             : { attempted: false },
           executionEnabled: executionGateEnabled(env), signingMode: signingMode(),
+          automaticExecutionEnabled: env.TRON_MANAGED_AUTO_EXECUTION_ENABLED === 'true' && managedSigningReady(),
         }, origin)
       }
 
