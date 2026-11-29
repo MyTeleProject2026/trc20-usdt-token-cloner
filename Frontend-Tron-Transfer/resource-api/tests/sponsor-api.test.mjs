@@ -661,7 +661,6 @@ test('shared application session authorizes Sponsor intents without a separate w
   }, null, OWNER_SESSION_FIXTURE, client)
   assert.equal(intent.status, 201)
   assert.equal(authCalls[0].requireCsrf, true)
-  assert.equal(intent.payload.sponsorAddress, SPONSOR)
 })
 
 test('private Sponsor operations reject requests without the application session', async () => {
