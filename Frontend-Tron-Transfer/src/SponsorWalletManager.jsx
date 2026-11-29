@@ -202,12 +202,7 @@ export default function SponsorWalletManager({ activePage = 'sponsor', onNavigat
 
   const requestSponsorConfirmation = useCallback(async () => true, [])
 
-  const resolveSponsorConfirmation = useCallback(approved => {
-    const resolve = confirmationResolverRef.current
-    confirmationResolverRef.current = null
-    setConfirmationRequest(null)
-    resolve?.(approved)
-  }, [])
+
 
   const [activity, setActivity] = useState([])
   const [securityEvents, setSecurityEvents] = useState([])
