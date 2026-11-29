@@ -528,7 +528,7 @@ export function createSponsorResourceApi({
           renderSigningEnabled: env.TRON_RENDER_SIGNING_ENABLED === 'true',
           renderSigningReady: env.TRON_RENDER_SIGNING_ENABLED === 'true' && managedStatus.ready,
           signingMode: managedStatus.signingMode,
-          transactionExecutionAvailable: managedStatus.ready && sponsorEngineReady && readiness.clientSigningAvailable === true && readiness.enabled === true && readiness.broadcastAvailable === true && ownerWalletEnrolled && sponsorWalletEnrolled && ownerSignerAcceptanceVerified && sponsorSignerAcceptanceVerified && databaseReady && databaseIdentityMatches && !sponsorWritesPaused && typeof authenticateManagedSession === 'function' && ownerAddressMatches && sponsorIndependent && ledgerDurabilityVerified && env.SPONSOR_WRITES_RELEASE_ENABLED === 'true',
+          transactionExecutionAvailable: managedStatus.ready && sponsorEngineReady && readiness.enabled === true && readiness.broadcastAvailable === true && ownerWalletEnrolled && sponsorWalletEnrolled && ownerSignerAcceptanceVerified && sponsorSignerAcceptanceVerified && databaseReady && databaseIdentityMatches && !sponsorWritesPaused && typeof authenticateManagedSession === 'function' && ownerAddressMatches && sponsorIndependent && ledgerDurabilityVerified && env.SPONSOR_WRITES_RELEASE_ENABLED === 'true',
           automaticExecutionAvailable: env.TRON_MANAGED_AUTO_EXECUTION_ENABLED === 'true' && managedStatus.ready && sponsorEngineReady && readiness.clientSigningAvailable === true && readiness.enabled === true && readiness.broadcastAvailable === true && ownerWalletEnrolled && sponsorWalletEnrolled && ownerSignerAcceptanceVerified && sponsorSignerAcceptanceVerified && databaseReady && databaseIdentityMatches && !sponsorWritesPaused && typeof authenticateManagedSession === 'function' && ownerAddressMatches && sponsorIndependent && ledgerDurabilityVerified && env.SPONSOR_WRITES_RELEASE_ENABLED === 'true',
           feePolicy: readiness.feePolicy,
           stakingPolicy: readiness.stakingPolicy,
@@ -834,8 +834,9 @@ export function createSponsorResourceApi({
     if (req.method === 'POST' && path === '/api/sponsor/operations/prepare') {
       if (!databaseTargetIdentityMatches(env)) return reply(res, 503, { success: false, error: 'sponsor-ledger-database-identity-not-accepted' }, origin)
       if (!sponsorLedgerDurabilityVerified(env)) return reply(res, 503, { success: false, error: 'sponsor-ledger-durability-not-verified' }, origin)
-      if (!managedSigningStatus().ready || typeof engine.prepare !== 'function') return reply(res, 423, { success: false, error: 'sponsor-signer-not-implemented' }, origin)
-      if (engine.readiness().clientSigningAvailable !== true) return reply(res, 423, { success: false, error: 'sponsor-mainnet-execution-gates-disabled' }, origin)
+      if (typeof engine.prepare !== 'function') return reply(res, 503, { success: false, error: 'sponsor-transaction-engine-unavailable' }, origin)
+      const prepareReadiness = engine.readiness()
+      if (prepareReadiness.enabled !== true || prepareReadiness.broadcastAvailable !== true) return reply(res, 423, { success: false, error: 'sponsor-mainnet-execution-gates-disabled' }, origin)
       if (!rateLimit(req, 'prepare', 5)) return reply(res, 429, { success: false, error: 'rate-limited' }, origin)
       let body
       try { body = await readBody(req) } catch (error) { return reply(res, error.status || 400, { success: false, error: error.message }, origin) }
