@@ -1,14 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { TronWeb } from 'tronweb'
-import { Activity, ArrowDownUp, CheckCircle2, CircleAlert, FileKey2, LockKeyhole, LogOut, RefreshCw, ShieldCheck, UnlockKeyhole, Wallet } from 'lucide-react'
-import {
-  createSponsorTronWeb, deriveSponsorAccount, getSavedSponsorWalletAddress, hasSavedSponsorWallet,
-  removeSavedSponsorWallet, saveSponsorWalletVault, unlockSponsorWalletVault, migrateSponsorWalletVault, signSponsorTransaction,
-  saveSponsorDeviceWallet, unlockSponsorDeviceWallet, hasSponsorDeviceWallet, removeSponsorDeviceWallet,
-} from './sponsor-wallet-vault.mjs'
+import { Activity, ArrowDownUp, CheckCircle2, CircleAlert, FileKey2, RefreshCw, ShieldCheck, Wallet } from 'lucide-react'
 import { planSponsorResourceProvisioning } from './sponsor-resource-planner.mjs'
 import { createManagedWalletAuthClient } from './managed-wallet-auth-client.mjs'
-import { runLocalSignerAcceptance } from './lib/local-signer-acceptance.mjs'
 import './sponsor-wallet.css'
 import WalletDepositPanel from './WalletDepositPanel.jsx'
 
@@ -183,21 +177,8 @@ function CenterToast({ toast, onClose }) {
 export default function SponsorWalletManager({ activePage = 'sponsor', onNavigate = () => {}, onRequestOwnerLogin = () => {}, onLogout = () => {}, workspaceActive = true }) {
   const [wallet, setWallet] = useState(null)
   const [managedSponsorAddress, setManagedSponsorAddress] = useState('')
-  const [vaultSaved, setVaultSaved] = useState(false)
-  const [deviceUnlockReady, setDeviceUnlockReady] = useState(false)
-  const [replacing, setReplacing] = useState(false)
-  const [mode, setMode] = useState('private-key')
-  const [credential, setCredential] = useState('')
-  const [keystorePassword, setKeystorePassword] = useState('')
-  const [vaultPassword, setVaultPassword] = useState('')
-  const [unlockPassword, setUnlockPassword] = useState('')
-  const [legacyVaultPassword, setLegacyVaultPassword] = useState('')
-  const [vaultMigrationRequired, setVaultMigrationRequired] = useState(false)
   const [authInitialPassword, setAuthInitialPassword] = useState('')
   const [sponsorSessions, setSponsorSessions] = useState([])
-  const [currentSponsorPassword, setCurrentSponsorPassword] = useState('')
-  const [newSponsorPassword, setNewSponsorPassword] = useState('')
-  const [confirmSponsorPassword, setConfirmSponsorPassword] = useState('')
   const [authCsrfToken, setAuthCsrfToken] = useState('')
   const [ownerAdminCsrfToken, setOwnerAdminCsrfToken] = useState('')
   const refreshCooldownUntil = useRef(0)
@@ -253,7 +234,6 @@ export default function SponsorWalletManager({ activePage = 'sponsor', onNavigat
   const toastTimer = useRef(null)
   const resourceAlertState = useRef('unknown')
   const refreshInFlight = useRef(false)
-  const autoRestoreBlocked = useRef(false)
 
   const recordSecurityEvent = useCallback((address, event, detail) => {
     if (!address) return
@@ -292,14 +272,7 @@ export default function SponsorWalletManager({ activePage = 'sponsor', onNavigat
   useEffect(() => () => { if (toastTimer.current) window.clearTimeout(toastTimer.current) }, [])
 
   useEffect(() => {
-    let active = true
-    void hasSponsorDeviceWallet().then(value => { if (active) setDeviceUnlockReady(value) }).catch(() => { if (active) setDeviceUnlockReady(false) })
-    return () => { active = false }
-  }, [vaultSaved])
-
-  useEffect(() => {
     if (sharedOwnerPassword && !vaultSaved) window.dispatchEvent(new Event('tron-transfer:sponsor-device-ready'))
-  }, [sharedOwnerPassword, vaultSaved])
 
   // Restore the paired Sponsor role using its own non-exportable device key.
   // The Owner password is used only once to enroll an older Sponsor vault.
@@ -413,7 +386,6 @@ export default function SponsorWalletManager({ activePage = 'sponsor', onNavigat
         return
       }
       setManagedSponsorAddress(session.address)
-      setVaultSaved(hasSavedSponsorWallet())
       setAuthCsrfToken(session.csrfToken || '')
       if (wallet?.address === session.address) return
       setWallet(null)
@@ -503,8 +475,6 @@ export default function SponsorWalletManager({ activePage = 'sponsor', onNavigat
       }
       setSaved(true)
       setManagedSponsorAddress(session.address)
-      setVaultSaved(false)
-      setReplacing(false)
       setWallet({ address: session.address, managedSession: true, signerType: 'render-server-managed' })
       setAuthCsrfToken(session.csrfToken || '')
       setAuthInitialPassword('')
@@ -520,21 +490,6 @@ export default function SponsorWalletManager({ activePage = 'sponsor', onNavigat
     if (!wallet?.address) return
     const result = await sponsorAuth.sessions()
     setSponsorSessions(Array.isArray(result.sessions) ? result.sessions : [])
-  }
-
-  async function changeSponsorPassword(event) {
-    event.preventDefault()
-    if (busy || newSponsorPassword.length < 8 || newSponsorPassword !== confirmSponsorPassword) return
-    setBusy(true)
-    try {
-      await ownerAuth.changePassword(currentSponsorPassword, newSponsorPassword)
-      const session = await sponsorAuth.session()
-      setAuthCsrfToken(session.csrfToken || '')
-      setCurrentSponsorPassword(''); setNewSponsorPassword(''); setConfirmSponsorPassword('')
-      await refreshSponsorSessions()
-      notify('success', 'Sponsor password changed', 'All previous Sponsor sessions were revoked and this browser received a fresh session.')
-    } catch (error) { notify('error', 'Sponsor password change failed', error instanceof Error ? error.message : 'Could not change the Sponsor password.') }
-    finally { setBusy(false) }
   }
 
   async function revokeSponsorSession(sessionId) {
@@ -750,210 +705,26 @@ export default function SponsorWalletManager({ activePage = 'sponsor', onNavigat
     return () => window.clearInterval(timer)
   }, [wallet, workspaceActive, refresh])
 
-  async function importWallet() {
-    if (!managedSponsorAddress || busy) return
-    setBusy(true)
-    try {
-      const ownerSession = await ownerAuth.session()
-      if (!ownerSession?.success || !ADDRESS_PATTERN.test(String(ownerSession.address || ''))) throw new Error('OWNER_ADMIN_SESSION_REQUIRED')
-      const sponsorSession = await sponsorAuth.session()
-      if (sponsorSession?.address !== managedSponsorAddress) throw new Error('SPONSOR_SESSION_REQUIRED')
-      const account = await deriveSponsorAccount({ mode, value: credential, secretPassword: keystorePassword })
-      if (account.address === ownerAddress || account.address !== managedSponsorAddress) {
-        throw new Error('Imported Sponsor Wallet must match the authenticated independent Sponsor Mainnet account.')
-      }
-      const localVaultPassword = sharedOwnerPassword || globalThis.crypto?.randomUUID?.() || Array.from(crypto.getRandomValues(new Uint8Array(32)), b => b.toString(16).padStart(2, '0')).join('')
-      await saveSponsorWalletVault(account, localVaultPassword)
-      await saveSponsorDeviceWallet(account).catch(() => {})
-      setDeviceUnlockReady(await hasSponsorDeviceWallet())
-      window.dispatchEvent(new Event('tron-transfer:sponsor-device-ready'))
-      setWallet(account)
-      setVaultSaved(true)
-      setDeviceUnlockReady(await hasSponsorDeviceWallet())
-      setReplacing(false)
-      setCredential(''); setKeystorePassword(''); setVaultPassword('')
-      window.dispatchEvent(new Event('tron-transfer:sponsor-device-ready'))
-      recordSecurityEvent(account.address, 'Sponsor Wallet imported', 'Existing Sponsor credentials encrypted in this browser; the Resource API received no private key.')
-      notify('success', 'Sponsor Wallet imported', 'Independent Mainnet address verified: ' + account.address)
-    } catch (error) {
-      notify('error', 'Sponsor Wallet import failed', error instanceof Error ? error.message : 'Unable to import the Sponsor Wallet.')
-    } finally { setBusy(false) }
-  }
-
-  async function unlockWallet() {
-    if (!managedSponsorAddress || busy) return
-    setBusy(true)
-    try {
-      const ownerSession = await ownerAuth.session()
-      if (!ownerSession?.success || !ADDRESS_PATTERN.test(String(ownerSession.address || ''))) throw new Error('OWNER_ADMIN_SESSION_REQUIRED')
-      const session = await sponsorAuth.session()
-      if (session?.address !== managedSponsorAddress) throw new Error('SPONSOR_SESSION_REQUIRED')
-      let account
-      try {
-        account = await hasSponsorDeviceWallet()
-          ? await unlockSponsorDeviceWallet()
-          : vaultMigrationRequired
-            ? await migrateSponsorWalletVault(legacyVaultPassword, unlockPassword)
-            : await unlockSponsorWalletVault(unlockPassword)
-      } catch (error) {
-        if (!vaultMigrationRequired) {
-          setVaultMigrationRequired(true)
-          throw new Error('This saved Sponsor vault uses an older password. Enter its previous vault password once to migrate it to your Owner Admin password.')
-        }
-        throw error
-      }
-      if (account.address === ownerAddress || account.address !== managedSponsorAddress) {
-        throw new Error('Saved Sponsor Wallet does not match the authenticated independent Sponsor account.')
-      }
-      await saveSponsorDeviceWallet(account).catch(() => {})
-      setWallet(account)
-      setUnlockPassword('')
-      setLegacyVaultPassword('')
-      setVaultMigrationRequired(false)
-      setAuthCsrfToken(session.csrfToken || '')
-      setSnapshot(null)
-      setWalletTransactions([])
-      setWalletTransactionsAvailable(false)
-      setWalletTokenTransfers([])
-      setWalletTokenTransfersAvailable(false)
-      recordSecurityEvent(account.address, 'Sponsor Wallet unlocked', 'Encrypted local vault unlocked after separate Sponsor session authentication.')
-      notify('success', 'Sponsor Wallet unlocked', account.address)
-    } catch (error) {
-      notify('error', 'Sponsor Wallet unlock failed', error instanceof Error ? error.message : 'Unable to unlock the Sponsor Wallet.')
-    } finally { setBusy(false) }
-  }
-
-  function beginReplace() {
-    if (!managedSponsorAddress) return
-    recordSecurityEvent(wallet?.address || managedSponsorAddress, 'Sponsor Wallet replacement started', 'Existing encrypted vault retained until replacement import succeeds.')
-    setWallet(null)
-    setSnapshot(null)
-    setReplacing(true)
-    setMode('private-key')
-    setCredential(''); setKeystorePassword(''); setVaultPassword(''); setUnlockPassword('')
-  }
-
-  function removeVault() {
-    if (!window.confirm('Remove the encrypted Sponsor Wallet backup from this browser? This does not affect the on-chain wallet. Keep your own recovery backup.')) return
-    try { removeSavedSponsorWallet(); void removeSponsorDeviceWallet().catch(() => {}) }
-    catch (error) { notify('error', 'Could not remove local backup', error instanceof Error ? error.message : 'Browser storage is unavailable.'); return }
-    recordSecurityEvent(managedSponsorAddress || getSavedSponsorWalletAddress(), 'Sponsor Wallet backup removed', 'Encrypted local vault removed; on-chain funds were not changed.')
-    setVaultSaved(false); setDeviceUnlockReady(false); setReplacing(true); setWallet(null)
-    setUnlockPassword(''); setCredential(''); setKeystorePassword(''); setVaultPassword('')
-    notify('success', 'Local Sponsor backup removed', 'No on-chain account or funds were changed.')
-  }
-
-  const lockWallet = useCallback((reason = 'manual') => {
-    autoRestoreBlocked.current = true
-    const address = wallet?.address || managedSponsorAddress || getSavedSponsorWalletAddress()
-    const automatic = reason === 'inactivity' || reason === 'background'
-    if (address) recordSecurityEvent(
-      address,
-      automatic ? 'Sponsor Wallet automatically locked' : 'Sponsor Wallet locked',
-      automatic
-        ? (reason === 'background' ? 'Session locked after the page remained hidden for 60 seconds.' : 'Session locked after 5 minutes without user activity.')
-        : 'Local Sponsor signer cleared from memory; the paired application session remains available for device unlock.',
-    )
-    setOwnerAdminReady(false)
-    setOwnerAdminCsrfToken('')
-    setAuthCsrfToken('')
-    setCurrentSponsorPassword('')
-    setNewSponsorPassword('')
-    setConfirmSponsorPassword('')
-    setCredential('')
-    setKeystorePassword('')
-    setVaultPassword('')
-    setUnlockPassword('')
-    setWallet(null)
-    setVaultSaved(hasSavedSponsorWallet())
-    setReplacing(false)
-    setSaved(true)
-    setSnapshot(null)
-    setWalletTransactions([])
-    setWalletTransactionsAvailable(false)
-    setWalletTokenTransfers([])
-    setWalletTokenTransfersAvailable(false)
-    setLastTx('')
-    setLastOperationReference('')
-    setLastDelegation(null)
-    notify(
-      automatic ? 'info' : 'success',
-      automatic ? 'Sponsor Wallet session auto-locked' : 'Sponsor Wallet locked',
-      automatic
-        ? 'The Sponsor signer was cleared. Sign in to Owner Admin again to restore paired access.'
-        : 'The local Sponsor signer was cleared; the paired application session remains available for passwordless device unlock.',
-    )
-  }, [wallet?.address, recordSecurityEvent, notify, sponsorAuth, managedSponsorAddress])
+  const lockWallet = useCallback(() => { onLogout() }, [onLogout])
 
   useEffect(() => {
     const onOwnerSessionEnded = () => {
-      autoRestoreBlocked.current = true
-      if (wallet?.address) lockWallet('manual')
+      setWallet(null)
+      setAuthCsrfToken('')
+      setOwnerAdminCsrfToken('')
+      setSnapshot(null)
     }
     window.addEventListener('tron-transfer:owner-session-ended', onOwnerSessionEnded)
     return () => window.removeEventListener('tron-transfer:owner-session-ended', onOwnerSessionEnded)
-  }, [wallet?.address, lockWallet])
+  }, [])
 
   useEffect(() => {
     if (workspaceActive) return
-    // Workspace navigation is not logout: retain paired sessions and unlocked signers in memory.
-    setCurrentSponsorPassword('')
-    setNewSponsorPassword('')
-    setConfirmSponsorPassword('')
-    setCredential('')
-    setKeystorePassword('')
-    setVaultPassword('')
-    setUnlockPassword('')
+    // Workspace navigation does not revoke the shared application session.
   }, [workspaceActive])
 
-  useEffect(() => {
-    if (!wallet?.address || !workspaceActive) return undefined
-    let idleTimer
-    let hiddenTimer
-    let locked = false
-    const clearIdle = () => { if (idleTimer) window.clearTimeout(idleTimer); idleTimer = undefined }
-    const clearHidden = () => { if (hiddenTimer) window.clearTimeout(hiddenTimer); hiddenTimer = undefined }
-    const expire = reason => {
-      if (locked) return
-      locked = true
-      lockWallet(reason)
-    }
-    const armIdle = () => {
-      clearIdle()
-      idleTimer = window.setTimeout(() => expire('inactivity'), 5 * 60 * 1000)
-    }
-    const onActivity = () => {
-      if (document.hidden) return
-      clearHidden()
-      armIdle()
-    }
-    const onVisibilityChange = () => {
-      if (document.hidden) {
-        clearIdle()
-        clearHidden()
-        hiddenTimer = window.setTimeout(() => expire('background'), 60 * 1000)
-      } else {
-        clearHidden()
-        armIdle()
-      }
-    }
-    for (const event of ['pointerdown', 'keydown', 'touchstart', 'wheel']) {
-      window.addEventListener(event, onActivity, { passive: true })
-    }
-    document.addEventListener('visibilitychange', onVisibilityChange)
-    armIdle()
-    if (document.hidden) onVisibilityChange()
-    return () => {
-      clearIdle()
-      clearHidden()
-      for (const event of ['pointerdown', 'keydown', 'touchstart', 'wheel']) {
-        window.removeEventListener(event, onActivity)
-      }
-      document.removeEventListener('visibilitychange', onVisibilityChange)
-    }
-  }, [wallet?.address, lockWallet, workspaceActive])
 
-  function logoutWallet() { lockWallet('manual') }
+  function logoutWallet() { lockWallet() }
 
   async function submitResourceTransaction(action, options = {}) {
     if (!wallet || !tronWeb || busy) return
