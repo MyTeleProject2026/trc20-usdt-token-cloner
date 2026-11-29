@@ -1,18 +1,14 @@
 import { createHash, timingSafeEqual, randomBytes } from 'node:crypto'
-import { isIP } from 'node:net'
 import pg from 'pg'
 import { walletAuthDatabaseConnectionString } from './sponsor-api.mjs'
 import { normalizePostgresTlsMode } from './scripts/sponsor-ledger-database-identity.mjs'
 import { createManagedWalletIdentityReport } from './managed-wallet-identities.mjs'
 import {
-  hashWalletPassword, verifyWalletPassword, validateWalletPassword,
-  createWalletSessionSecrets, hashWalletSessionToken,
+  hashWalletPassword,
 } from './managed-wallet-auth-crypto.mjs'
 
 const { Pool } = pg
 const SESSION_MS = 8 * 60 * 60 * 1000
-const COOKIE = 'tron_sponsor_session'
-const CSRF_COOKIE = 'tron_sponsor_csrf'
 
 function digest(value) { return createHash('sha256').update(value).digest('hex') }
 function safeEqual(a, b) {
@@ -38,41 +34,6 @@ async function body(req) {
     return parsed
   } catch { throw Object.assign(new Error('invalid-json'), { status: 400 }) }
 }
-function setSessionCookies(res, token, csrf) {
-  res.setHeader('set-cookie', [
-    COOKIE + '=' + encodeURIComponent(token) + '; Path=/; HttpOnly; Secure; SameSite=None; Max-Age=28800',
-    CSRF_COOKIE + '=' + encodeURIComponent(csrf) + '; Path=/; Secure; SameSite=None; Max-Age=28800',
-  ])
-}
-function clearSessionCookies(res) {
-  res.setHeader('set-cookie', [
-    COOKIE + '=; Path=/; HttpOnly; Secure; SameSite=None; Max-Age=0',
-    CSRF_COOKIE + '=; Path=/; Secure; SameSite=None; Max-Age=0',
-  ])
-}
-
-function createLoginRateLimiter({ limit = 10, windowMs = 15 * 60_000, maxBuckets = 5000 } = {}) {
-  const buckets = new Map()
-  return req => {
-    const forwarded = typeof req.headers?.['cf-connecting-ip'] === 'string' ? req.headers['cf-connecting-ip'].trim() : ''
-    const remote = typeof req.socket?.remoteAddress === 'string' ? req.socket.remoteAddress : ''
-    const ip = isIP(forwarded) ? forwarded : (isIP(remote) ? remote : 'unknown')
-    const now = Date.now()
-    let bucket = buckets.get(ip)
-    if (!bucket || now - bucket.startedAt >= windowMs) {
-      if (buckets.size >= maxBuckets) {
-        for (const [key, value] of buckets) if (now - value.startedAt >= windowMs) buckets.delete(key)
-        if (buckets.size >= maxBuckets && !buckets.has(ip)) return false
-      }
-      bucket = { startedAt: now, count: 0 }
-      buckets.set(ip, bucket)
-    }
-    if (bucket.count >= limit) return false
-    bucket.count += 1
-    return true
-  }
-}
-
 export function createSponsorWalletAuthApi({ env = process.env, database, send, allowedOrigins = ['https://tron-transfer.onrender.com', 'http://localhost:5173', 'http://127.0.0.1:5173'], identityReport, authenticateApplicationSession = null }) {
   let pool = database || null
   function getPool() {
@@ -84,8 +45,6 @@ export function createSponsorWalletAuthApi({ env = process.env, database, send, 
     return pool
   }
   const identity = () => identityReport || createManagedWalletIdentityReport({ env })
-  const allowLoginAttempt = createLoginRateLimiter()
-  const allowRecoveryAttempt = createLoginRateLimiter({ limit: 3 })
   async function audit(db, type, outcome, metadata = {}) {
     await db.query('INSERT INTO public.tron_transfer_wallet_auth_audit (wallet_role,event_type,outcome,metadata) VALUES ($1,$2,$3,$4::jsonb)', ['sponsor', type, outcome, JSON.stringify(metadata)])
   }
@@ -100,25 +59,7 @@ export function createSponsorWalletAuthApi({ env = process.env, database, send, 
     catch { return null }
   }
 
-  async function authenticate(req, db, requireCsrf = false) {
-    const token = cookieValue(req, COOKIE)
-    const tokenHash = hashWalletSessionToken(token)
-    if (!tokenHash) return null
-    const result = await db.query(`SELECT s.session_id,s.csrf_hash,a.wallet_address
-      FROM public.tron_transfer_wallet_sessions s
-      JOIN public.tron_transfer_wallet_accounts a USING(wallet_role)
-      WHERE s.wallet_role='sponsor' AND s.token_hash=$1 AND s.revoked_at IS NULL
-        AND s.expires_at>now() AND a.enabled=true`, [tokenHash])
-    const session = result.rows[0]
-    if (!session) return null
-    if (requireCsrf) {
-      const csrf = req.headers['x-csrf-token']
-      if (!safeEqual(digest(String(csrf || '')), session.csrf_hash)
-        || !allowedOrigins.includes(String(req.headers.origin || ''))) return null
-    }
-    await db.query('UPDATE public.tron_transfer_wallet_sessions SET last_seen_at=now() WHERE session_id=$1', [session.session_id])
-    return { address: session.wallet_address, sessionId: session.session_id, csrfHash: session.csrf_hash }
-  }
+
 
   return {
     // Persist only the public identity and session metadata for a successful
