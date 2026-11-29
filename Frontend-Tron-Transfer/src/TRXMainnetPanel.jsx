@@ -663,7 +663,7 @@ export default function TRXMainnetPanel({ wallet, onConnect, activePage = 'home'
   }
 
   const readUsdtWithdrawalSnapshot = async () => {
-    if (!walletReady || typeof wallet?.authClient?.apiRequest !== 'function') throw new Error('Unlock the configured encrypted local Owner Wallet first.')
+    if (!walletReady || typeof wallet?.authClient?.apiRequest !== 'function') throw new Error('Authenticate the single application session first.')
     const [balance, trxBalanceSun, journal] = await Promise.all([
       getMainnetUSDTBalance(readOnlyTronWeb, connectedAddress),
       getMainnetNativeBalance(readOnlyTronWeb, connectedAddress),
@@ -688,7 +688,7 @@ export default function TRXMainnetPanel({ wallet, onConnect, activePage = 'home'
   const refreshUsdtWithdrawalBalance = () => run('Reading official USDT balance and active withdrawal reservations', readUsdtWithdrawalSnapshot)
 
   const readOwnerNativeTrxSnapshot = async () => {
-    if (!walletReady || typeof wallet?.authClient?.apiRequest !== 'function') throw new Error('Unlock the configured encrypted local Owner Wallet first.')
+    if (!walletReady || typeof wallet?.authClient?.apiRequest !== 'function') throw new Error('Authenticate the single application session first.')
     const [balance, journal] = await Promise.all([
       getMainnetNativeBalance(readOnlyTronWeb, connectedAddress),
       wallet.authClient.apiRequest('/api/owner/operations?limit=50'),
@@ -797,7 +797,7 @@ export default function TRXMainnetPanel({ wallet, onConnect, activePage = 'home'
 
     {!walletReady ? <div className="trax-connect"><p>{wallet?.managedSession && connectedAddress ? 'Owner password session restored. Unlock the local Owner vault matching the authenticated Owner account (' + shorten(connectedAddress) + ') to review and approve Mainnet transactions.' : connectedAddress ? 'The local Owner vault must match the authenticated Owner session before Mainnet actions are enabled.' : 'Sign in to the configured backend Owner account to administer the contract.'}</p><button type="button" className="primary-button" onClick={onConnect}><Wallet size={16}/> {wallet?.managedSession ? 'Unlock matching local Owner vault' : 'Unlock Owner Wallet'}</button></div> : <div className="trax-wallet-row"><span>Connected owner / transaction fee payer</span><b>{shorten(connectedAddress)}</b><span className="trax-network"><CheckCircle2 size={14}/> TRON Mainnet</span><small>This wallet is the transaction owner. Network fees are never redirected to a different account.</small></div>}
 
-    {walletReady && ['deploy','portfolio'].includes(activePage) && <div className="trax-signer-acceptance" role="region" aria-label="Owner local signer acceptance">
+    {walletReady && ['deploy','portfolio'].includes(activePage) && <div className="trax-signer-acceptance" role="region" aria-label="Render Owner signer acceptance">
       <div>
         <span className="eyebrow">RENDER SIGNER · SIGN-ONLY</span>
         <b>Owner vault key-control check</b>
@@ -907,7 +907,7 @@ export default function TRXMainnetPanel({ wallet, onConnect, activePage = 'home'
 
     {show('withdraw-trx') && <div className="trax-actions" aria-label="Native TRX withdrawal">
       <h3>Send native TRX · Owner Wallet</h3>
-      <p className="fine-print">Native TRX Mainnet transfer from the Owner's encrypted local vault to any valid TRON Mainnet address. This is not a TRӾ or USDT token transfer. Each operation is prepared, balance-reserved, reviewed, locally signed and reconciled independently. Bandwidth fallback must fit the fee budget selected for this operation.</p>
+      <p className="fine-print">Native TRX Mainnet transfer from the configured Render Owner signer to a validated TRON Mainnet recipient. This is not a TRӾ or USDT token transfer. Each operation is prepared, balance-reserved, reviewed, signed by the Render Owner backend and reconciled independently. Bandwidth fallback must fit the fee budget selected for this operation.</p>
       <div className="trax-stats">
         <article><span>Owner native TRX balance</span><b>{usdtWithdrawalTrxBalanceSun === null ? 'Not refreshed' : formatTokenUnits(usdtWithdrawalTrxBalanceSun) + ' TRX'}</b><small>{nativeTrxBalanceAt ? 'Read at ' + new Date(nativeTrxBalanceAt).toLocaleString() : 'Live Mainnet balance required'}</small></article>
         <article><span>Reserved for prepared / unresolved TRX sends</span><b>{formatTokenUnits(nativeTrxReservedBalanceSun)} TRX</b><small>Active Owner transfer reservations</small></article>
