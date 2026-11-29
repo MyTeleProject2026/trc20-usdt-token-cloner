@@ -200,7 +200,6 @@ export default function SponsorWalletManager({ activePage = 'sponsor', onNavigat
   const [lastDelegation, setLastDelegation] = useState(null)
   const [selectedSponsorReceipt, setSelectedSponsorReceipt] = useState(null)
 
-  const requestSponsorConfirmation = useCallback(async () => true, [])
 
 
 
