@@ -106,7 +106,7 @@ export function createTRAXDeploymentApi({
   recoverDeployment = recoverMainnetDeployment,
   broadcastDeployment = (client, signed) => client.trx.sendRawTransaction(signed),
   getBalance = getMainnetNativeBalance,
-  kmsSigner = null,
+  managedSigner = null,
 } = {}) {
   if (typeof send !== 'function' || typeof authenticateManagedSession !== 'function') throw new TypeError('TRӾ deployment API requires response and Owner-session adapters.')
   const makeTronWeb = typeof tronWebFactory === 'function'
@@ -158,9 +158,9 @@ export function createTRAXDeploymentApi({
       return send(res, 200, {
         success: true, network: 'TRON Mainnet', ownerAddress: session.address,
         signerCustody: env.TRON_RENDER_SIGNING_ENABLED === 'true' ? 'render-owner-server-secret'
-          : env.TRON_KMS_SIGNING_ENABLED === 'true' ? 'aws-kms-owner-key' : 'encrypted-local-owner-vault',
-        managedSigningEnabled: env.TRON_RENDER_SIGNING_ENABLED === 'true' || env.TRON_KMS_SIGNING_ENABLED === 'true',
-        walletSignatureRequired: env.TRON_RENDER_SIGNING_ENABLED !== 'true' && env.TRON_KMS_SIGNING_ENABLED !== 'true',
+          : 'render-server-signer-unavailable',
+        managedSigningEnabled: env.TRON_RENDER_SIGNING_ENABLED === 'true' && env.TRON_KMS_SIGNING_ENABLED !== 'true',
+        walletSignatureRequired: false,
         artifact: artifact ? {
           contractName: artifact.contractName, compiler: artifact.compiler,
           sourceSha256: artifact.sourceSha256, creationBytecodeSha256: artifact.creationBytecodeSha256,
@@ -176,7 +176,7 @@ export function createTRAXDeploymentApi({
         blocker: artifactError || (!ledgerReady ? 'TRAX_DEPLOYMENT_LEDGER_NOT_INSTALLED' : !databaseIdentityMatches ? 'TRAX_DEPLOYMENT_DATABASE_TARGET_IDENTITY_NOT_VERIFIED' : !durabilityReady(env) ? 'TRAX_DEPLOYMENT_LEDGER_DURABILITY_NOT_VERIFIED' : !pinsConfigured ? 'TRAX_DEPLOYMENT_ARTIFACT_PINS_NOT_CONFIGURED' : null),
         readyForPreparation: ready,
         executionEnabled: mainnetEnabled(),
-        note: 'Readiness checks never sign or broadcast. Owner transactions require the encrypted local Owner Wallet signer; the Resource API never receives or signs with an Owner private key.',
+        note: 'Readiness checks never sign or broadcast. All transaction signing is performed by the configured Render backend signer; browser-local signing is disabled.',
       }, origin)
     }
     if (preflightPath) {
@@ -295,27 +295,22 @@ export function createTRAXDeploymentApi({
       }
       if (!mainnetEnabled()) return send(res, 423, { error: 'TRAX_DEPLOYMENT_EXECUTION_GATES_LOCKED', message: 'Execution requires explicit Mainnet enablement plus verified ledger backup and restore gates.' }, origin)
       const renderSigning = env.TRON_RENDER_SIGNING_ENABLED === 'true'
-      const kmsSigning = env.TRON_KMS_SIGNING_ENABLED === 'true'
-      const managedServerSigning = renderSigning || kmsSigning
+      const managedServerSigning = renderSigning && env.TRON_KMS_SIGNING_ENABLED !== 'true'
       const signedCandidate = body.signedTransaction
       let managedSignerReady = false
       try {
-        if (renderSigning && !kmsSigning) {
+        if (managedServerSigning) {
           const identityAdapter = makeTronWeb({ fullHost: mainnetHost(env), headers: rpcHeaders(env) })
           assertRenderSignerConfiguration({ role: 'owner', env, tronWeb: identityAdapter })
           assertRenderSignerConfiguration({ role: 'sponsor', env, tronWeb: identityAdapter })
-          managedSignerReady = typeof kmsSigner?.signPreparedTransaction === 'function'
-        } else if (kmsSigning && !renderSigning) {
-          managedSignerReady = typeof kmsSigner?.signPreparedTransaction === 'function'
+          managedSignerReady = typeof managedSigner?.signPreparedTransaction === 'function'
         }
       } catch { managedSignerReady = false }
-      if (managedServerSigning && (!managedSignerReady || signedCandidate !== undefined)) {
-        return send(res, 503, { error: renderSigning ? 'TRAX_DEPLOYMENT_RENDER_SIGNER_UNAVAILABLE' : 'TRAX_DEPLOYMENT_KMS_SIGNER_UNAVAILABLE', message: 'The selected managed Owner signer is unavailable or conflicting; local-signature fallback is prohibited.' }, origin)
+      if (!managedServerSigning || !managedSignerReady) {
+        return send(res, 503, { error: 'TRAX_DEPLOYMENT_RENDER_SIGNER_UNAVAILABLE', message: 'The Render-managed Owner signer is not ready; browser-local signing is disabled.' }, origin)
       }
-      if (!managedServerSigning && (!signedCandidate || typeof signedCandidate !== 'object' || Array.isArray(signedCandidate)
-        || !Array.isArray(signedCandidate.signature) || signedCandidate.signature.length !== 1
-        || !/^[0-9a-f]{130}$/i.test(String(signedCandidate.signature[0] || '')))) {
-        return send(res, 409, { error: 'TRAX_DEPLOYMENT_OWNER_SIGNATURE_REQUIRED', message: 'Approve the exact prepared deployment with the unlocked encrypted local Owner Wallet first.' }, origin)
+      if (signedCandidate !== undefined) {
+        return send(res, 400, { error: 'TRAX_DEPLOYMENT_CLIENT_SIGNATURE_REJECTED', message: 'The Render-managed signer does not accept browser-supplied signatures.' }, origin)
       }
       let claimed
       try {
@@ -360,12 +355,12 @@ export function createTRAXDeploymentApi({
         const predictedAddress = predictAddress(tronWeb, session.address, unsigned.txID)
         let signed = signedCandidate
         if (managedServerSigning) {
-          const kmsResult = await kmsSigner.signPreparedTransaction({ role: 'owner', transaction: unsigned })
-          if (kmsResult?.signerAddress !== session.address || kmsResult?.signedTransaction?.txID !== unsigned.txID
-            || kmsResult?.signedTransaction?.raw_data_hex !== unsigned.raw_data_hex) {
+          const managedResult = await managedSigner.signPreparedTransaction({ role: 'owner', transaction: unsigned })
+          if (managedResult?.signerAddress !== session.address || managedResult?.signedTransaction?.txID !== unsigned.txID
+            || managedResult?.signedTransaction?.raw_data_hex !== unsigned.raw_data_hex) {
             fail('TRAX_DEPLOYMENT_MANAGED_SIGNER_IDENTITY_OR_TRANSACTION_MISMATCH', 403)
           }
-          signed = kmsResult.signedTransaction
+          signed = managedResult.signedTransaction
         }
         if (!signed || typeof signed !== 'object' || Array.isArray(signed)
           || !Array.isArray(signed.signature) || signed.signature.length !== 1
