@@ -5,6 +5,7 @@ import { TronWeb } from 'tronweb'
 import { createSponsorTransactionEngine } from './sponsor-engine.mjs'
 import { normalizePostgresTlsMode } from './scripts/sponsor-ledger-database-identity.mjs'
 import { assertKmsSignerConfiguration } from './kms-tron-signer.mjs'
+import { assertRenderSignerConfiguration } from './render-tron-signer.mjs'
 
 const { Pool } = pg
 const SESSION_TTL_MS = 15 * 60_000
@@ -432,14 +433,23 @@ export function createSponsorResourceApi({
   const reply = (res, status, value, origin) => { send(res, status, value, origin); return true }
   const localSponsorSigningImplemented = () => typeof engine.prepare === 'function' && typeof engine.submitSigned === 'function'
   function kmsSigningStatus() {
-    if (env.TRON_KMS_SIGNING_ENABLED !== 'true') return { enabled: false, ready: true, signingMode: 'client-local' }
-    if (typeof kmsSigner?.signPreparedTransaction !== 'function') return { enabled: true, ready: false, signingMode: 'kms-unavailable' }
+    const renderMode = env.TRON_RENDER_SIGNING_ENABLED === 'true'
+    const kmsMode = env.TRON_KMS_SIGNING_ENABLED === 'true'
+    if (!renderMode && !kmsMode) return { enabled: false, ready: true, signingMode: 'client-local' }
+    if (renderMode && kmsMode) return { enabled: true, ready: false, signingMode: 'managed-unavailable' }
+    if (typeof kmsSigner?.signPreparedTransaction !== 'function') return { enabled: true, ready: false, signingMode: renderMode ? 'render-unavailable' : 'kms-unavailable' }
     try {
-      assertKmsSignerConfiguration({ role: 'owner', env })
-      assertKmsSignerConfiguration({ role: 'sponsor', env })
-      return { enabled: true, ready: true, signingMode: 'kms-server' }
+      if (renderMode) {
+        const tronWeb = new TronWeb({ fullHost: 'https://api.trongrid.io' })
+        assertRenderSignerConfiguration({ role: 'owner', env, tronWeb })
+        assertRenderSignerConfiguration({ role: 'sponsor', env, tronWeb })
+      } else {
+        assertKmsSignerConfiguration({ role: 'owner', env })
+        assertKmsSignerConfiguration({ role: 'sponsor', env })
+      }
+      return { enabled: true, ready: true, signingMode: renderMode ? 'render-server' : 'kms-server' }
     } catch {
-      return { enabled: true, ready: false, signingMode: 'kms-unavailable' }
+      return { enabled: true, ready: false, signingMode: renderMode ? 'render-unavailable' : 'kms-unavailable' }
     }
   }
 
@@ -961,7 +971,7 @@ export function createSponsorResourceApi({
     if (req.method === 'POST' && path === '/api/sponsor/operations/prepare') {
       if (!databaseTargetIdentityMatches(env)) return reply(res, 503, { success: false, error: 'sponsor-ledger-database-identity-not-accepted' }, origin)
       if (!sponsorLedgerDurabilityVerified(env)) return reply(res, 503, { success: false, error: 'sponsor-ledger-durability-not-verified' }, origin)
-      if (!localSponsorSigningImplemented() || typeof engine.prepare !== 'function') return reply(res, 423, { success: false, error: 'sponsor-local-signer-not-implemented' }, origin)
+      if ((!localSponsorSigningImplemented() && !kmsSigningStatus().ready) || typeof engine.prepare !== 'function') return reply(res, 423, { success: false, error: 'sponsor-signer-not-implemented' }, origin)
       if (engine.readiness().clientSigningAvailable !== true) return reply(res, 423, { success: false, error: 'sponsor-mainnet-execution-gates-disabled' }, origin)
       if (!rateLimit(req, 'prepare', 5)) return reply(res, 429, { success: false, error: 'rate-limited' }, origin)
       let body
@@ -1017,7 +1027,7 @@ export function createSponsorResourceApi({
           resource: intent.resource, amountSun: intent.amountSun, sponsorAddress: prepared.sponsorAddress,
           ownerAddress, recipientAddress: prepared.ownerAddress, unsignedTransaction: prepared.transaction, feePolicy: prepared.feePolicy,
           expiresAt: new Date(Number(prepared.transaction.raw_data.expiration)).toISOString(),
-          note: 'Unsigned Mainnet transaction only. Sign locally in the imported Sponsor vault; do not alter transaction bytes.',
+          note: kmsSigningStatus().signingMode === 'render-server' ? 'Unsigned Mainnet transaction only. The isolated Render Sponsor signer may sign this exact payload after explicit submission; no private key is sent to the browser.' : 'Unsigned Mainnet transaction only. Sign locally in the imported Sponsor vault; do not alter transaction bytes.',
         }, origin)
       } catch {
         if (client && open) await client.query('ROLLBACK').catch(() => {})
@@ -1055,16 +1065,16 @@ export function createSponsorResourceApi({
     if (req.method === 'POST' && path === '/api/sponsor/operations/submit') {
       if (!databaseTargetIdentityMatches(env)) return reply(res, 503, { success: false, error: 'sponsor-ledger-database-identity-not-accepted' }, origin)
       if (!sponsorLedgerDurabilityVerified(env)) return reply(res, 503, { success: false, error: 'sponsor-ledger-durability-not-verified' }, origin)
-      if (!localSponsorSigningImplemented() || typeof engine.submitSigned !== 'function') return reply(res, 423, { success: false, error: 'sponsor-local-signer-not-implemented' }, origin)
+      if ((!localSponsorSigningImplemented() && !kmsSigningStatus().ready) || typeof engine.submitSigned !== 'function') return reply(res, 423, { success: false, error: 'sponsor-signer-not-implemented' }, origin)
       if (engine.readiness().clientSigningAvailable !== true) return reply(res, 423, { success: false, error: 'sponsor-mainnet-execution-gates-disabled' }, origin)
-      const kmsSigningRequested = env.TRON_KMS_SIGNING_ENABLED === 'true'
-      const kmsSigningAvailable = kmsSigningRequested && kmsSigningStatus().ready && typeof kmsSigner?.signPreparedTransaction === 'function'
-      if (kmsSigningRequested && !kmsSigningAvailable) return reply(res, 503, { success: false, error: 'sponsor-kms-signer-unavailable' }, origin)
+      const managedSigningRequested = env.TRON_RENDER_SIGNING_ENABLED === 'true' || env.TRON_KMS_SIGNING_ENABLED === 'true'
+      const managedSigningAvailable = managedSigningRequested && kmsSigningStatus().ready && typeof kmsSigner?.signPreparedTransaction === 'function'
+      if (managedSigningRequested && !managedSigningAvailable) return reply(res, 503, { success: false, error: 'sponsor-managed-signer-unavailable' }, origin)
       if (!rateLimit(req, 'submit', 3)) return reply(res, 429, { success: false, error: 'rate-limited' }, origin)
       let body
       try { body = await readBody(req, 64_000) } catch (error) { return reply(res, error.status || 400, { success: false, error: error.message }, origin) }
       if (!IDEMPOTENCY.test(String(body.operationReference || ''))
-        || (!kmsSigningAvailable && (!body.signedTransaction || typeof body.signedTransaction !== 'object'))) {
+        || (!managedSigningAvailable && (!body.signedTransaction || typeof body.signedTransaction !== 'object'))) {
         return reply(res, 400, { success: false, error: 'invalid-signed-sponsor-transaction' }, origin)
       }
       const db = getDatabase()
@@ -1096,10 +1106,10 @@ export function createSponsorResourceApi({
           return reply(res, 409, { success: false, error: 'prepared-operation-wallet-configuration-changed', retryAllowed: false }, origin)
         }
         let signedTransaction = body.signedTransaction
-        if (kmsSigningAvailable) {
+        if (managedSigningAvailable) {
           const kmsResult = await kmsSigner.signPreparedTransaction({ role: 'sponsor', transaction: row.prepared_transaction })
           if (kmsResult?.signerAddress !== row.sponsor_address || !kmsResult?.signedTransaction) {
-            throw new Error('sponsor-kms-signer-identity-mismatch')
+            throw new Error('sponsor-managed-signer-identity-mismatch')
           }
           signedTransaction = kmsResult.signedTransaction
         }
