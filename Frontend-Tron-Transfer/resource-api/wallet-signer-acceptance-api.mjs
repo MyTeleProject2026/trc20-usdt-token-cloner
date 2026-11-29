@@ -53,6 +53,7 @@ export function createWalletSignerAcceptanceApi({
     throw new TypeError('Wallet signer acceptance requires response and role-scoped session adapters.')
   }
   const challenges = new Map()
+  const identityChecks = new Map()
   const identity = () => identityReport || createManagedWalletIdentityReport({ env })
 
   function purgeChallenges() {
@@ -80,7 +81,7 @@ export function createWalletSignerAcceptanceApi({
     }
 
     const authenticate = role === 'owner' ? authenticateOwnerSession : authenticateSponsorSession
-    const session = await authenticate(req, { requireCsrf: verifying }).catch(() => null)
+    const session = await authenticate(req, { requireCsrf: verifying || identityCheck }).catch(() => null)
     if (!session?.address || session.sessionId == null) {
       send(res, 401, { success: false, error: 'WALLET_SESSION_REQUIRED' }, origin)
       return true
@@ -97,12 +98,26 @@ export function createWalletSignerAcceptanceApi({
     }
 
     if (identityCheck) {
+      const identityCheckKey = role + ':' + String(session.sessionId)
+      const previousIdentityCheck = identityChecks.get(identityCheckKey) || 0
+      if (now() - previousIdentityCheck < 60_000) {
+        send(res, 429, { success: false, error: 'RENDER_SIGNER_IDENTITY_CHECK_RATE_LIMITED', retryAfterSeconds: Math.max(1, Math.ceil((60_000 - (now() - previousIdentityCheck)) / 1000)) }, origin)
+        return true
+      }
+      if (identityChecks.size >= 5000) {
+        for (const [key, timestamp] of identityChecks) if (now() - timestamp >= 60_000) identityChecks.delete(key)
+        if (identityChecks.size >= 5000) {
+          send(res, 429, { success: false, error: 'RENDER_SIGNER_IDENTITY_CHECK_CAPACITY_REACHED' }, origin)
+          return true
+        }
+      }
       if (env.TRON_RENDER_SIGNING_ENABLED !== 'true' || env.TRON_KMS_SIGNING_ENABLED === 'true'
         || typeof managedSigner?.verifyWalletIdentity !== 'function') {
         send(res, 423, { success: false, error: 'RENDER_MANAGED_SIGNER_NOT_AVAILABLE', role }, origin)
         return true
       }
       try {
+        identityChecks.set(identityCheckKey, now())
         const verified = await managedSigner.verifyWalletIdentity(role)
         if (verified?.address !== expectedAddress) {
           send(res, 403, { success: false, error: 'RENDER_MANAGED_SIGNER_ADDRESS_MISMATCH', role }, origin)
