@@ -574,7 +574,7 @@ export function createSponsorResourceApi({
           { id: 'owner-session-for-guarded-administration', state: adminConfigured ? 'passed' : 'blocked' },
           { id: 'session-authentication-configured', state: sessionSecret(env) ? 'passed' : 'blocked' },
           { id: 'sponsor-local-transaction-signer', state: localSignerReady ? 'passed' : 'blocked' },
-          { id: 'kms-signing-mode-configuration', state: kmsStatus.ready ? 'passed' : 'blocked' },
+          { id: 'managed-signing-mode-configuration', state: kmsStatus.ready ? 'passed' : 'blocked' },
           { id: 'mainnet-execution-explicitly-disabled', state: readiness.enabled !== true ? 'passed' : 'review-required' },
         ]
         const writesReleaseChecks = [
@@ -633,8 +633,12 @@ export function createSponsorResourceApi({
           broadcastAvailable: readiness.broadcastAvailable === true,
           clientSigningAvailable: readiness.clientSigningAvailable === true,
           localSignerReady,
-          kmsSigningEnabled: kmsStatus.enabled,
-          kmsSigningReady: kmsStatus.ready,
+          managedSigningEnabled: kmsStatus.enabled,
+          managedSigningReady: kmsStatus.ready,
+          renderSigningEnabled: env.TRON_RENDER_SIGNING_ENABLED === 'true',
+          renderSigningReady: env.TRON_RENDER_SIGNING_ENABLED === 'true' && kmsStatus.ready,
+          kmsSigningEnabled: env.TRON_KMS_SIGNING_ENABLED === 'true',
+          kmsSigningReady: env.TRON_KMS_SIGNING_ENABLED === 'true' && kmsStatus.ready,
           signingMode: kmsStatus.signingMode,
           transactionExecutionAvailable: kmsStatus.ready && localSignerReady && readiness.clientSigningAvailable === true && readiness.enabled === true && readiness.broadcastAvailable === true && ownerWalletEnrolled && sponsorWalletEnrolled && ownerSignerAcceptanceVerified && sponsorSignerAcceptanceVerified && databaseReady && databaseIdentityMatches && !sponsorWritesPaused && Boolean(sessionSecret(env)) && ownerAddressMatches && sponsorIndependent && ledgerDurabilityVerified && env.SPONSOR_WRITES_RELEASE_ENABLED === 'true',
           feePolicy: readiness.feePolicy,
