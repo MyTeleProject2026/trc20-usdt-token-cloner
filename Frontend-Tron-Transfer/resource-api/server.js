@@ -318,7 +318,7 @@ export function send(res, status, payload, origin) {
   return true
 }
 
-export function createServer({ env = process.env, allowedAddress = env.TRON_OWNER_ADDRESS || env.TRON_OWNER_WALLET_ADDRESS || '', fetchImpl = fetch, sponsorEngine, sponsorDatabase, kmsSigner: injectedManagedSigner = null } = {}) {
+export function createServer({ env = process.env, allowedAddress = env.TRON_OWNER_ADDRESS || env.TRON_OWNER_WALLET_ADDRESS || '', fetchImpl = fetch, sponsorEngine, sponsorDatabase, managedSigner: injectedManagedSigner = null } = {}) {
   const runtimeObservatory = createRuntimeObservatory()
   // Render environment secrets are the only supported server-side signing
   // custody mode. Owner and Sponsor keys are independently validated by the
@@ -345,7 +345,7 @@ export function createServer({ env = process.env, allowedAddress = env.TRON_OWNE
     authenticateManagedSession: (req, options) => ownerWalletAuthApi.authenticateRequest(req, options),
   })
   const traxDeploymentApi = createTRAXDeploymentApi({
-    env, send, fetchImpl, database: sponsorDatabase || null, kmsSigner,
+    env, send, fetchImpl, database: sponsorDatabase || null, managedSigner,
     authenticateManagedSession: (req, options) => ownerWalletAuthApi.authenticateRequest(req, options),
   })
   const pendingOwnerAcceptanceApi = createPendingOwnerAcceptanceApi({ env, send, database: sponsorDatabase || null })
