@@ -376,7 +376,7 @@ test('managed KMS deployment signing persists the Owner signature without accept
 test('managed KMS deployment signing fails closed when the signer adapter is missing', async()=>{
  const events=[]
  const db={async query(sql){if(sql.includes('to_regclass'))return {rows:[{deployments_table:'tron_transfer_deployments'}]};events.push(sql);return {rows:[]}}}
- const {api,replies}=make({env:{TRON_KMS_SIGNING_ENABLED:'true'},database:db})
+ const {api,replies}=make({env:{TRON_KMS_SIGNING_ENABLED:'true',TRAX_DEPLOYMENT_EXECUTION_ENABLED:'true',TRAX_DEPLOYMENT_MAINNET_ACK:'CONFIRM_ARTIFACT_PINNED_TRAX_DEPLOYMENT',TRAX_DEPLOYMENT_LEDGER_DURABLE:'true',TRAX_DEPLOYMENT_LEDGER_BACKUP_VERIFIED:'true',TRAX_DEPLOYMENT_LEDGER_RESTORE_TESTED:'true'},database:db})
  await api.handle(req('POST',{operationId:'123e4567-e89b-42d3-a456-426614174000',intentSha256:'d'.repeat(64),confirmationPhrase:'CONFIRM TRӾ MAINNET DEPLOYMENT'}),res(),new URL('https://api.test/api/owner/deployment/confirm'),null)
  assert.equal(replies[0].status,503)
  assert.equal(replies[0].payload.error,'TRAX_DEPLOYMENT_KMS_SIGNER_UNAVAILABLE')
