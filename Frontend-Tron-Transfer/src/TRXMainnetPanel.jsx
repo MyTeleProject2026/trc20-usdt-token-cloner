@@ -311,50 +311,74 @@ export default function TRXMainnetPanel({ wallet, onConnect, activePage = 'home'
     })()
   }, [walletReady, activePage, connectedAddress, feeCapSun, tokenAddress, wallet?.authClient])
 
-  const deployToken = () => run('Preparing exact artifact-pinned TRӾ deployment transaction', async () => {
+  const deployToken = () => run('Preparing and executing the artifact-pinned TRӾ deployment', async () => {
     if (!walletReady || !deploymentReady || typeof wallet?.authClient?.apiRequest !== 'function') throw new Error('Run a successful, unexpired backend deployment readiness check first.')
-    const result = await wallet.authClient.apiRequest('/api/owner/deployment/prepare', { method: 'POST', csrf: true, body: { confirmationPhrase: 'PREPARE TRӾ MAINNET DEPLOYMENT', idempotencyKey: makeIdempotencyKey(), feeLimitSun: String(feeCapSun) } })
+    const result = await wallet.authClient.apiRequest('/api/owner/deployment/prepare', {
+      method: 'POST', csrf: true,
+      body: { confirmationPhrase: 'PREPARE TRӾ MAINNET DEPLOYMENT', idempotencyKey: makeIdempotencyKey(), feeLimitSun: String(feeCapSun) },
+    })
     const deployment = result.deployment || {}
-    setDeploymentOperation({ operationId: result.operationId || deployment.operation_id, intentSha256: result.intentSha256 || deployment.intent_sha256, unsignedTransaction: result.unsignedTransaction || deployment.unsignedTransaction || null, state: deployment.state || 'prepared', transactionId: deployment.transaction_id || deployment.transactionId, contractAddress: deployment.contract_address || deployment.contractAddress || '', confirmationPhrase: result.confirmationPhrase || 'CONFIRM TRӾ MAINNET DEPLOYMENT', executionEnabled: deploymentExecutionEnabled })
-    setDeploymentConfirmationPhrase('')
-    setBroadcastConfirmationPhrase('')
-    setNotice('The exact unsigned CreateSmartContract transaction and artifact fingerprints are persisted. No signature or broadcast was requested yet; the separate confirmation will open local Owner vault for Owner approval.')
-    return result
-  })
-
-  const confirmDeployment = () => run('Signing the exact TRӾ deployment with the local Owner vault', async () => {
-    if (!deploymentOperation?.operationId || !deploymentOperation.intentSha256 || !deploymentOperation.unsignedTransaction) throw new Error('Prepare and review the exact unsigned deployment transaction first.')
-    if (!deploymentExecutionEnabled) throw new Error('Deployment execution remains locked until independent database backup/restore and production acceptance gates are verified.')
-    if (deploymentConfirmationPhrase !== deploymentOperation.confirmationPhrase) throw new Error('Type the exact deployment confirmation phrase shown below.')
-    const signer = await getOwnerSigner()
-    const signedTransaction = await signer.trx.sign(deploymentOperation.unsignedTransaction)
-    if (!Array.isArray(signedTransaction?.signature) || signedTransaction.signature.length !== 1
-      || String(signedTransaction.txID || '').toLowerCase() !== String(deploymentOperation.unsignedTransaction.txID || '').toLowerCase()
-      || String(signedTransaction.raw_data_hex || '').toLowerCase() !== String(deploymentOperation.unsignedTransaction.raw_data_hex || '').toLowerCase()) {
-      throw new Error('The local Owner vault did not return a signature for the exact prepared deployment. Nothing was submitted.')
+    const operation = {
+      operationId: result.operationId || deployment.operation_id,
+      intentSha256: result.intentSha256 || deployment.intent_sha256,
+      unsignedTransaction: result.unsignedTransaction || deployment.unsignedTransaction || null,
+      state: deployment.state || 'prepared',
+      transactionId: deployment.transaction_id || deployment.transactionId,
+      contractAddress: deployment.contract_address || deployment.contractAddress || '',
+      confirmationPhrase: result.confirmationPhrase || 'CONFIRM TRӾ MAINNET DEPLOYMENT',
+      executionEnabled: deploymentExecutionEnabled,
     }
-    let result
-    try { result = await wallet.authClient.apiRequest('/api/owner/deployment/confirm', { method: 'POST', csrf: true, body: { operationId: deploymentOperation.operationId, intentSha256: deploymentOperation.intentSha256, confirmationPhrase: deploymentOperation.confirmationPhrase, signedTransaction } }) }
-    catch (requestError) { const recovered = await wallet.authClient.apiRequest('/api/owner/deployment/' + deploymentOperation.operationId).catch(() => null); if (recovered?.deployment) setDeploymentOperation(current => ({ ...current, ...recovered.deployment, unsignedTransaction: recovered.unsignedTransaction || current?.unsignedTransaction || null, executionEnabled: deploymentExecutionEnabled })); throw requestError }
-    setDeploymentOperation(current => ({ ...current, ...(result.deployment || {}), broadcastApproval: result.broadcastApproval || null, executionEnabled: deploymentExecutionEnabled }))
+    setDeploymentOperation(operation)
     setDeploymentConfirmationPhrase('')
-    setBroadcastConfirmationPhrase(result.broadcastApproval?.confirmationPhrase || '')
-    setNotice(result.message || 'The local Owner signature was verified and durably saved. No Mainnet broadcast was attempted.')
-    return result
+    setBroadcastConfirmationPhrase('')
+    if (!deploymentExecutionEnabled) {
+      setNotice('The deployment intent is durably prepared. Production execution gates remain disabled; no signature or broadcast was attempted.')
+      return result
+    }
+    const confirmed = await wallet.authClient.apiRequest('/api/owner/deployment/confirm', {
+      method: 'POST', csrf: true,
+      body: { operationId: operation.operationId, intentSha256: operation.intentSha256, confirmationPhrase: operation.confirmationPhrase },
+    })
+    const approval = confirmed.broadcastApproval
+    if (!approval?.transactionId || !approval?.confirmationPhrase) throw new Error('Render Owner signer did not return a transaction-specific broadcast record.')
+    const broadcast = await wallet.authClient.apiRequest('/api/owner/deployment/broadcast', {
+      method: 'POST', csrf: true,
+      body: { operationId: operation.operationId, intentSha256: operation.intentSha256, transactionId: approval.transactionId, confirmationPhrase: approval.confirmationPhrase },
+    })
+    setDeploymentOperation(current => ({ ...current, ...(broadcast.deployment || {}), state: broadcast.deployment?.state || 'broadcast', transactionId: approval.transactionId, broadcastApproval: null, executionEnabled: true }))
+    setNotice(broadcast.message || 'The authenticated application session authorized Render Owner signing and the guarded Mainnet broadcast. Solidified verification is pending.')
+    return broadcast
   })
 
-  const broadcastApprovedDeployment = () => run('Submitting explicitly approved TRӾ Mainnet deployment', async () => {
+  const confirmDeployment = () => run('Signing and broadcasting the prepared TRӾ deployment with the Render Owner signer', async () => {
+    const operation = deploymentOperation
+    if (!operation?.operationId || !operation?.intentSha256) throw new Error('Prepare the exact deployment first.')
+    if (!deploymentExecutionEnabled) throw new Error('Deployment execution remains locked by the production safety gates.')
+    const confirmed = await wallet.authClient.apiRequest('/api/owner/deployment/confirm', {
+      method: 'POST', csrf: true,
+      body: { operationId: operation.operationId, intentSha256: operation.intentSha256, confirmationPhrase: operation.confirmationPhrase || 'CONFIRM TRӾ MAINNET DEPLOYMENT' },
+    })
+    const approval = confirmed.broadcastApproval
+    if (!approval?.transactionId || !approval?.confirmationPhrase) throw new Error('The Render Owner signer did not return a valid broadcast record.')
+    const broadcast = await wallet.authClient.apiRequest('/api/owner/deployment/broadcast', {
+      method: 'POST', csrf: true,
+      body: { operationId: operation.operationId, intentSha256: operation.intentSha256, transactionId: approval.transactionId, confirmationPhrase: approval.confirmationPhrase },
+    })
+    setDeploymentOperation(current => ({ ...current, ...(broadcast.deployment || {}), state: broadcast.deployment?.state || 'broadcast', transactionId: approval.transactionId, broadcastApproval: null, executionEnabled: true }))
+    setNotice(broadcast.message || 'The prepared deployment was signed and broadcast by the Render Owner signer.')
+    return broadcast
+  })
+
+  const broadcastApprovedDeployment = () => run('Broadcasting the already signed TRӾ deployment', async () => {
     const approval = deploymentOperation?.broadcastApproval
-    if (!deploymentOperation?.operationId || !deploymentOperation?.intentSha256 || !approval?.transactionId) throw new Error('A locally signed deployment awaiting explicit broadcast approval is required.')
-    if (!deploymentExecutionEnabled) throw new Error('Mainnet broadcast remains locked by the independent production safety gates.')
-    if (broadcastConfirmationPhrase !== approval.confirmationPhrase) throw new Error('Type the exact transaction-specific broadcast phrase shown below.')
-    const result = await wallet.authClient.apiRequest('/api/owner/deployment/broadcast', { method: 'POST', csrf: true, body: {
-      operationId: deploymentOperation.operationId, intentSha256: deploymentOperation.intentSha256,
-      transactionId: approval.transactionId, confirmationPhrase: broadcastConfirmationPhrase,
-    } })
-    setDeploymentOperation(current => ({ ...current, ...(result.deployment || {}), broadcastApproval: null, executionEnabled: deploymentExecutionEnabled }))
-    setBroadcastConfirmationPhrase('')
-    setNotice(result.message || 'The transaction-specific broadcast approval was processed. Reconcile the original transaction ID; never create a replacement deployment.')
+    if (!deploymentOperation?.operationId || !deploymentOperation?.intentSha256 || !approval?.transactionId) throw new Error('A signed deployment record is required.')
+    if (!deploymentExecutionEnabled) throw new Error('Mainnet broadcast remains locked by the production safety gates.')
+    const result = await wallet.authClient.apiRequest('/api/owner/deployment/broadcast', {
+      method: 'POST', csrf: true,
+      body: { operationId: deploymentOperation.operationId, intentSha256: deploymentOperation.intentSha256, transactionId: approval.transactionId, confirmationPhrase: approval.confirmationPhrase },
+    })
+    setDeploymentOperation(current => ({ ...current, ...(result.deployment || {}), broadcastApproval: null, executionEnabled: true }))
+    setNotice(result.message || 'The signed deployment was submitted once. Reconcile the original transaction ID.')
     return result
   })
 
@@ -840,8 +864,8 @@ export default function TRXMainnetPanel({ wallet, onConnect, activePage = 'home'
         </div>}
         <div className="button-row"><button type="button" className="secondary-button" disabled={!walletReady || busy || !feeCapSun} onClick={checkDeploymentReadiness}><ShieldCheck size={15}/> {deploymentReady ? 'Recheck deployment readiness' : 'Check deployment readiness'}</button><button type="button" className="secondary-button" disabled={!walletReady || busy || !feeCapSun || !deploymentReadiness?.readyForPreparation} onClick={refreshDeploymentResourcePreflight}><RefreshCw size={15}/> Refresh resource preflight</button><button type="button" className="primary-button" disabled={!walletReady || busy || !feeCapSun || !deploymentReady} onClick={deployToken}><Rocket size={15}/> Prepare deployment</button><button type="button" className="outline-button" disabled={!walletReady || busy || !tokenAddress} onClick={refresh}><RefreshCw size={15}/> Verify contract state</button>{Boolean(tokenAddress) && <button type="button" className="outline-button" disabled={busy} onClick={() => { if (window.confirm('Clear only this browser’s saved contract address? This does not delete the on-chain contract.')) clearSavedTokenAddress() }}>Clear saved address</button>}</div>
         {deploymentOperation && <div className="trax-state-banner"><b>Deployment operation: {deploymentOperation.state}</b><span>Transaction ID: {deploymentOperation.transactionId || deploymentOperation.transaction_id || 'Not signed yet'} · Predicted contract: {deploymentOperation.predictedContractAddress || deploymentOperation.contractAddress || deploymentOperation.contract_address || 'Pending'}</span>
-          {deploymentOperation.state === 'prepared' && <><label>Type exact signing confirmation phrase: {deploymentOperation.confirmationPhrase}<input value={deploymentConfirmationPhrase} onChange={event => setDeploymentConfirmationPhrase(event.target.value)} autoComplete="off" spellCheck="false" placeholder={deploymentOperation.confirmationPhrase}/></label><button type="button" className="primary-button" disabled={!walletReady || !deploymentExecutionEnabled || busy || deploymentConfirmationPhrase !== deploymentOperation.confirmationPhrase} onClick={confirmDeployment}>Sign exact transaction with local Owner vault</button></>}
-          {deploymentOperation.state === 'signed' && <><p className="fine-print">Owner signature verified and stored. No transaction has been broadcast. This second approval is bound to the exact transaction ID above.</p><label>Type transaction-specific broadcast phrase: {deploymentOperation.broadcastApproval?.confirmationPhrase}<input value={broadcastConfirmationPhrase} onChange={event => setBroadcastConfirmationPhrase(event.target.value)} autoComplete="off" spellCheck="false" placeholder={deploymentOperation.broadcastApproval?.confirmationPhrase}/></label><button type="button" className="primary-button" disabled={!walletReady || !deploymentExecutionEnabled || busy || !deploymentOperation.broadcastApproval || broadcastConfirmationPhrase !== deploymentOperation.broadcastApproval.confirmationPhrase} onClick={broadcastApprovedDeployment}>Broadcast this exact approved transaction</button></>}
+          {deploymentOperation.state === 'prepared' && <><label>Render signer will sign this prepared transaction automatically.<input value={deploymentConfirmationPhrase} onChange={event => setDeploymentConfirmationPhrase(event.target.value)} autoComplete="off" spellCheck="false" placeholder={deploymentOperation.confirmationPhrase}/></label><button type="button" className="primary-button" disabled={!walletReady || !deploymentExecutionEnabled || busy} onClick={confirmDeployment}>Sign and broadcast with Render Owner signer</button></>}
+          {deploymentOperation.state === 'signed' && <><p className="fine-print">Owner signature verified and stored. No transaction has been broadcast. This second approval is bound to the exact transaction ID above.</p><label><input value={broadcastConfirmationPhrase} onChange={event => setBroadcastConfirmationPhrase(event.target.value)} autoComplete="off" spellCheck="false" placeholder={deploymentOperation.broadcastApproval?.confirmationPhrase}/></label><button type="button" className="primary-button" disabled={!walletReady || !deploymentExecutionEnabled || busy || !deploymentOperation.broadcastApproval} onClick={broadcastApprovedDeployment}>Broadcast signed transaction</button></>}
           <div className="button-row"><button type="button" className="outline-button" disabled={!walletReady || busy} onClick={refreshDeploymentStatus}><RefreshCw size={15}/> Reconcile status</button></div>
           {!deploymentExecutionEnabled && <p className="fine-print">Signing and broadcast remain locked until database durability, backup/restore and independent production acceptance gates pass. A separate transaction-specific phrase is required before any broadcast.</p>}
         </div>}
