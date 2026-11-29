@@ -57,7 +57,7 @@ export async function verifyTRAXTokenContract(tronWeb, address) {
 }
 
 export function assertMainnetWallet(wallet) {
-  if (!wallet?.tronWeb || !wallet?.address || wallet?.managedSession !== true
+  if (!wallet?.tronWeb || !wallet?.address || wallet?.managedSession !== true || wallet?.provider !== null
     || wallet?.signerType !== 'render-server-owner') {
     throw new Error('Use the authenticated application session and Render-managed Owner signer. Browser-local wallet signing is disabled.')
   }
