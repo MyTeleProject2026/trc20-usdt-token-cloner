@@ -5,7 +5,7 @@ import { readFile } from 'node:fs/promises'
 test('Owner device restoration restores one application session and never a browser wallet', async () => {
   const ui = await readFile(new URL('../src/OwnerWalletAccess.jsx', import.meta.url), 'utf8')
   const app = await readFile(new URL('../src/App.jsx', import.meta.url), 'utf8')
-  assert.ok(ui.includes('authClient.session()'))
+  assert.ok(ui.includes("createManagedWalletAuthClient({ role: 'owner' })"))
   assert.ok(ui.includes('One application login'))
   assert.ok(app.includes("signerType: 'render-server-managed'"))
   assert.ok(app.includes('restoreApplicationSession'))
