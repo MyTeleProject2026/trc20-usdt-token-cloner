@@ -112,7 +112,7 @@ export function createWalletSignerAcceptanceApi({
         }
       }
       if (env.TRON_RENDER_SIGNING_ENABLED !== 'true' || env.TRON_KMS_SIGNING_ENABLED === 'true'
-        || typeof managedSigner?.verifyWalletIdentity !== 'function') {
+        || typeof managedSigner?.verifyWalletIdentity !== 'function' || typeof managedSigner?.verifySigningCapability !== 'function') {
         send(res, 423, { success: false, error: 'RENDER_MANAGED_SIGNER_NOT_AVAILABLE', role }, origin)
         return true
       }
@@ -123,10 +123,18 @@ export function createWalletSignerAcceptanceApi({
           send(res, 403, { success: false, error: 'RENDER_MANAGED_SIGNER_ADDRESS_MISMATCH', role }, origin)
           return true
         }
+        const signingTest = await managedSigner.verifySigningCapability(role)
+        if (signingTest?.address !== expectedAddress || signingTest?.role !== role
+          || signingTest?.signatureRecoveryVerified !== true || signingTest?.transactionCreated !== false
+          || signingTest?.broadcast !== false || !/^[0-9a-f]{64}$/i.test(String(signingTest?.digest || ''))) {
+          send(res, 503, { success: false, error: 'RENDER_SIGNER_SIGNATURE_RECOVERY_TEST_FAILED', role, transactionSigned: false, broadcast: false }, origin)
+          return true
+        }
         const verifiedAt = new Date(now()).toISOString()
         const auditRecorded = await recordAcceptance({
           role, address: expectedAddress, sessionId: session.sessionId, verifiedAt,
-          source: 'render-server-signer',
+          source: 'render-server-signer', verificationType: 'render-server-non-broadcast-sign-test',
+          signatureRecoveryVerified: true,
         }) === true
         if (!auditRecorded) {
           send(res, 503, { success: false, error: 'RENDER_SIGNER_ACCEPTANCE_AUDIT_NOT_DURABLE', role, verified: true, auditRecorded: false, transactionSigned: false, broadcast: false }, origin)
@@ -135,6 +143,7 @@ export function createWalletSignerAcceptanceApi({
         send(res, 200, {
           success: true, verified: true, auditRecorded: true, role, address: expectedAddress,
           custody: 'render-server-environment-secret', verifiedAt,
+          signatureRecoveryVerified: true, transactionCreated: false,
           transactionSigned: false, broadcast: false, privateKeyReceived: false, privateKeyStored: false,
         }, origin)
         return true
