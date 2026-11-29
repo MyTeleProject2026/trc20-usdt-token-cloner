@@ -10,7 +10,7 @@ test('Owner workspace no longer imports or unlocks a browser-side wallet vault',
   const panel = await read('../src/TRXMainnetPanel.jsx')
   assert.match(ui, /One application login/)
   assert.match(ui, /Your application session authorizes both workspaces/)
-  assert.match(ui, /render-server-managed/)
+  assert.match(app, /render-server-managed/)
   assert.match(app, /restoreApplicationSession/)
   assert.match(app, /ownerAuthClient\.session\(\)/)
   assert.match(panel, /autoExecute: true/)
