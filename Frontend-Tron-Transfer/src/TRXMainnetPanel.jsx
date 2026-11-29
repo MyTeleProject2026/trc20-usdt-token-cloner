@@ -141,7 +141,6 @@ export default function TRXMainnetPanel({ wallet, onConnect, activePage = 'home'
     if (walletReady) return
     setPendingOperation(null)
     setOwnerSignerAcceptance(null)
-    setConfirmationPhrase('')
     setUsdtWithdrawalBalance(null)
     setUsdtWithdrawalTrxBalanceSun(null)
     setUsdtWithdrawalReservedBalance('0')
@@ -358,7 +357,6 @@ export default function TRXMainnetPanel({ wallet, onConnect, activePage = 'home'
   }
 
   const [pendingOperation, setPendingOperation] = useState(null)
-  const [confirmationPhrase, setConfirmationPhrase] = useState('')
 
   const makeIdempotencyKey = () => {
     const bytes = new Uint8Array(24)
@@ -436,65 +434,6 @@ export default function TRXMainnetPanel({ wallet, onConnect, activePage = 'home'
     finally { if (prepareInFlightRef.current === task) prepareInFlightRef.current = null }
   }, [run, wallet, walletReady, tokenAddress, feeCapSun])
 
-  const confirmOwnerOperation = () => run('Rechecking Mainnet state, signing and verifying the Owner operation', async () => {
-    if (!pendingOperation?.operationId) throw new Error('Prepare an Owner operation before confirming.')
-    if (!pendingOperation.executionEnabled) throw new Error('Backend Owner execution is still disabled by the independent production safety gates.')
-    if (confirmationPhrase !== pendingOperation.confirmationPhrase) throw new Error('Type the exact confirmation phrase shown below.')
-    let result
-    try {
-      if (!pendingOperation.unsignedTransaction) throw new Error('The prepared unsigned transaction is unavailable. Cancel and prepare the operation again.')
-      const latest = await wallet.authClient.apiRequest('/api/owner/operations/' + pendingOperation.operationId)
-      if (latest?.operation?.state !== 'awaiting-confirmation') throw new Error('The durable Owner operation is no longer awaiting confirmation. Refresh its status before proceeding.')
-      const signingMode = latest.signingMode || pendingOperation.signingMode || 'render-server'
-      if (signingMode !== 'render-server') throw new Error('The Render-managed Owner signer is not ready. Browser-local signing is disabled.')
-      setPendingOperation(current => current ? { ...current, signingMode } : current)
-      result = await wallet.authClient.apiRequest('/api/owner/operations/' + pendingOperation.operationId + '/confirm', {
-        method: 'POST', csrf: true,
-        body: {
-          confirmationPhrase,
-          intentSha256: pendingOperation.intentSha256,
-          contractAddress: pendingOperation.contractAddress,
-        },
-      })
-    } catch (requestError) {
-      const recovered = await wallet.authClient.apiRequest('/api/owner/operations/' + pendingOperation.operationId).catch(() => null)
-      if (recovered?.operation) {
-        setPendingOperation(current => current ? {
-          ...current, ...recovered.operation,
-          confirmationPhrase: recovered.operation.confirmationPhrase || current.confirmationPhrase,
-          executionEnabled: recovered.executionEnabled,
-        } : current)
-        if (recovered.operation.transactionId) {
-          setNotice('The server recorded transaction ' + recovered.operation.transactionId + ' in state ' + recovered.operation.state + '. Do not retry or rebroadcast it.')
-        }
-        if (pendingOperation.operationType === 'usdt-transfer' && ['confirmed', 'failed'].includes(recovered.operation.state)) {
-          await readUsdtWithdrawalSnapshot().catch(() => {})
-        }
-      }
-      throw requestError
-    }
-    setPendingOperation(current => current ? { ...current, state: result.state || current.state, transactionId: result.transactionId || current.transactionId, blockNumber: result.blockNumber || current.blockNumber } : current)
-    if (result.state === 'confirmed' && result.transactionId) {
-      setLastTx(result.transactionId)
-      setNotice('The Owner operation is confirmed in a solidified TRON Mainnet block. Refresh contract state to verify the updated token values.')
-      setPendingOperation(null)
-      setConfirmationPhrase('')
-      setSnapshot(null)
-      if (pendingOperation.operationType === 'usdt-transfer') await readUsdtWithdrawalSnapshot().catch(() => {})
-      else if (pendingOperation.operationType === 'trx-transfer') await readOwnerNativeTrxSnapshot().catch(() => {})
-      const journal = await wallet.authClient.apiRequest('/api/owner/operations?limit=20').catch(() => null)
-      if (journal?.success) setRecentOperations(journal.operations || [])
-      return result
-    }
-    if (result.transactionId) {
-      setNotice('The signed transaction is recorded as ' + String(result.state || 'pending') + '. Do not retry or create a replacement operation. Refresh this operation status to reconcile the solidified receipt.')
-      if (pendingOperation.operationType === 'usdt-transfer') await readUsdtWithdrawalSnapshot().catch(() => {})
-      else if (pendingOperation.operationType === 'trx-transfer') await readOwnerNativeTrxSnapshot().catch(() => {})
-      return result
-    }
-    throw new Error(result.error || 'OWNER_OPERATION_CONFIRMATION_FAILED')
-  })
-
   const cancelOwnerOperation = () => run('Cancelling unsubmitted Owner operation', async () => {
     if (!pendingOperation?.operationId) return
     await wallet.authClient.apiRequest('/api/owner/operations/' + pendingOperation.operationId + '/cancel', { method: 'POST', csrf: true, body: {} })
@@ -513,7 +452,6 @@ export default function TRXMainnetPanel({ wallet, onConnect, activePage = 'home'
     const operation = result.operation
     setPendingOperation(current => current ? {
       ...current, ...operation, summary: current.summary || operation.operationType,
-      confirmationPhrase: operation.confirmationPhrase || current.confirmationPhrase,
       executionEnabled: result.executionEnabled,
     } : current)
     if (operation.operationType === 'usdt-transfer' && ['confirmed', 'failed'].includes(operation.state)) {
@@ -567,7 +505,6 @@ export default function TRXMainnetPanel({ wallet, onConnect, activePage = 'home'
     if (operation.state === 'awaiting-confirmation') {
       setPendingOperation({
         ...operation, ownerAddress: connectedAddress, summary: operation.operationType,
-        confirmationPhrase: operation.confirmationPhrase,
         executionEnabled: result.executionEnabled,
       })
       setConfirmationPhrase('')
@@ -1071,10 +1008,8 @@ export default function TRXMainnetPanel({ wallet, onConnect, activePage = 'home'
         <b>{pendingOperation.executionEnabled ? 'Execution gates enabled' : 'Execution remains disabled'}</b>
         <span>{pendingOperation.executionEnabled ? 'The backend will repeat contract, permission and resource checks immediately before signing.' : 'This prepared intent is review-only until verified database durability and the separate Mainnet execution acknowledgement are configured.'}</span>
       </div>
-      {pendingOperation.state === 'awaiting-confirmation' && pendingOperation.executionEnabled && <label>Type the exact confirmation phrase: {pendingOperation.confirmationPhrase}<input value={confirmationPhrase} onChange={event => setConfirmationPhrase(event.target.value)} autoComplete="off" spellCheck="false"/></label>}
       {pendingOperation.transactionId && <p className="fine-print">Transaction ID: {pendingOperation.transactionId} · State: {pendingOperation.state}</p>}
       <div className="button-row">
-        <button type="button" className="primary-button" disabled={busy || !pendingOperation.executionEnabled || pendingOperation.state !== 'awaiting-confirmation' || confirmationPhrase !== pendingOperation.confirmationPhrase} onClick={confirmOwnerOperation}>Confirm exact operation &amp; submit</button>
         {pendingOperation.transactionId && <button type="button" className="outline-button" disabled={busy} onClick={refreshPendingOperation}>Refresh receipt status</button>}
         <button type="button" className="outline-button" disabled={busy || pendingOperation.state !== 'awaiting-confirmation'} onClick={cancelOwnerOperation}>Cancel prepared operation</button>
       </div>
