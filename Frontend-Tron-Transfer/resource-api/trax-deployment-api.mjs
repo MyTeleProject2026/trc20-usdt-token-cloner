@@ -158,6 +158,7 @@ export function createTRAXDeploymentApi({
       return send(res, 200, {
         success: true, network: 'TRON Mainnet', ownerAddress: session.address,
         executionEnabled: mainnetEnabled(),
+        automaticExecutionEnabled: env.TRON_MANAGED_AUTO_EXECUTION_ENABLED === 'true' && env.TRON_RENDER_SIGNING_ENABLED === 'true' && env.TRON_KMS_SIGNING_ENABLED !== 'true' && typeof managedSigner?.signPreparedTransaction === 'function',
         signerCustody: env.TRON_RENDER_SIGNING_ENABLED === 'true' ? 'render-owner-server-secret'
           : 'render-server-signer-unavailable',
         managedSigningEnabled: env.TRON_RENDER_SIGNING_ENABLED === 'true' && env.TRON_KMS_SIGNING_ENABLED !== 'true',
