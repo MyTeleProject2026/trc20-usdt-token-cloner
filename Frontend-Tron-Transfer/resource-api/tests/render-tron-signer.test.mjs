@@ -69,3 +69,19 @@ test('Render signer refuses a mutated or malformed prepared transaction', async 
   await assert.rejects(signer.signPreparedTransaction({ role: 'owner', transaction: { txID: 'bad', raw_data_hex: '01' } }), /RENDER_UNSIGNED_TRANSACTION_INVALID/)
   await assert.rejects(signer.signPreparedTransaction({ role: 'sponsor', transaction: { txID: 'a'.repeat(64), raw_data_hex: '01'.repeat(32) } }), /RENDER_UNSIGNED_TRANSACTION_ID_MISMATCH/)
 })
+
+
+test('Render Owner and Sponsor real-key acceptance signs a synthetic digest, recovers each address, and creates no transaction', async () => {
+  const signer = await createRenderTronSigner({ env, tronWeb })
+  for (const [role, expectedAddress] of [['owner', OWNER], ['sponsor', SPONSOR]]) {
+    const result = signer.verifySigningCapability(role)
+    assert.equal(result.role, role)
+    assert.equal(result.address, expectedAddress)
+    assert.equal(result.signatureRecoveryVerified, true)
+    assert.equal(result.transactionCreated, false)
+    assert.equal(result.broadcast, false)
+    assert.match(result.digest, /^[0-9a-f]{64}$/)
+    assert.equal('signature' in result, false)
+    assert.equal('privateKey' in result, false)
+  }
+})
