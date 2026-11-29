@@ -35,7 +35,10 @@ test('retired OKX and Sponsor Direct Payout routes are not mounted by the legacy
 
 test('Owner identity is session-derived and resource acquisition is Sponsor-wallet-only', () => {
   assert.doesNotMatch(ownerPanel, /EXPECTED_OWNER_ADDRESS|TNj5wv4bC5bYTrYWBLPmcxUPRRdx9GRVwp/)
-  assert.match(ownerPanel, /addressesEqual\(wallet\.tronWeb, wallet\.tronWeb\.defaultAddress\?\.base58, connectedAddress\)/)
+  assert.match(ownerPanel, /wallet\?\.managedSession/)
+  assert.match(ownerPanel, /wallet\?\.signerType === 'render-server-managed'/)
+  assert.match(ownerPanel, /wallet\?\.authClient\?\.apiRequest/)
+  assert.doesNotMatch(ownerPanel, /wallet\.tronWeb\.trx\.sign|signer\.trx\.sign/)
   assert.doesNotMatch(mainnetHelper, /TEnergy|tenergy\/promo|claimTenergyPromoForDeployment|free-delegation/)
   assert.match(mainnetHelper, /getMainnetAccountResourceSnapshot/)
 })
