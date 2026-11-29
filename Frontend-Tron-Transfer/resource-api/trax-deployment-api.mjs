@@ -237,7 +237,7 @@ export function createTRAXDeploymentApi({
       const row = rowResult.rows?.[0]
       if (!row) return send(res, 404, { error: 'TRAX_DEPLOYMENT_NOT_FOUND' }, origin)
       // Keep signed transaction payloads server-side. Only a still-prepared
-      // unsigned transaction is returned so the authenticated Owner can approve it in the encrypted local Owner Wallet.
+      // unsigned transaction is persisted for the authenticated application session and later signed by the Render-managed Owner signer when all execution gates pass.
       const { unsigned_transaction: _unsignedTransaction, signed_transaction: _signedTransaction, ...publicRow } = row
       if (['broadcast-unknown','broadcast'].includes(row.state)) {
         try {
