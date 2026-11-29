@@ -199,8 +199,6 @@ export default function SponsorWalletManager({ activePage = 'sponsor', onNavigat
   const [lastOperationReference, setLastOperationReference] = useState('')
   const [lastDelegation, setLastDelegation] = useState(null)
   const [selectedSponsorReceipt, setSelectedSponsorReceipt] = useState(null)
-  const [confirmationRequest, setConfirmationRequest] = useState(null)
-  const confirmationResolverRef = useRef(null)
 
   const requestSponsorConfirmation = useCallback(async () => true, [])
 
@@ -211,10 +209,6 @@ export default function SponsorWalletManager({ activePage = 'sponsor', onNavigat
     resolve?.(approved)
   }, [])
 
-  useEffect(() => () => {
-    if (confirmationResolverRef.current) confirmationResolverRef.current(false)
-    confirmationResolverRef.current = null
-  }, [])
   const [activity, setActivity] = useState([])
   const [securityEvents, setSecurityEvents] = useState([])
   const [sponsorApiStatus, setSponsorApiStatus] = useState(null)
@@ -247,7 +241,7 @@ export default function SponsorWalletManager({ activePage = 'sponsor', onNavigat
     toastTimer.current = window.setTimeout(() => setToast(null), 4800)
   }, [])
 
-  async function verifySponsorLocalSigner() {
+  async function verifySponsorManagedSigner() {
     if (busy || !wallet?.address) return
     setBusy(true)
     try {
@@ -730,7 +724,7 @@ export default function SponsorWalletManager({ activePage = 'sponsor', onNavigat
         {sponsorSignerAcceptance && <small className="trax-signer-acceptance-result" role="status">Verified {new Date(sponsorSignerAcceptance.verifiedAt).toLocaleString()} · {sponsorSignerAcceptance.address}</small>}
         {sponsorSignerAcceptance && <small className="trax-signer-acceptance-result" role="status">{sponsorSignerAcceptance.auditRecorded ? 'Saved to the Sponsor security audit log.' : 'Signature verified, but durable audit logging is unavailable. Retry when the Resource API is healthy.'}</small>}
       </div>
-      <button type="button" className="sponsor-secondary" disabled={busy} onClick={() => void verifySponsorLocalSigner()}>Run sign-only acceptance</button>
+      <button type="button" className="sponsor-secondary" disabled={busy} onClick={() => void verifySponsorManagedSigner()}>Run sign-only acceptance</button>
     </section>}
     <div className="sponsor-workspace-context" aria-live="polite"><span>SPONSOR WORKSPACE</span><b>{({ sponsor: 'Dashboard Home', 'sponsor-assets': 'Assets', 'sponsor-resources': 'Stake 2.0', 'sponsor-automation': 'Provide resources to Owner', 'sponsor-activity': 'Activity & audit' })[activePage] || 'Sponsor operations'}</b><small>TRON Mainnet · Independent Sponsor wallet</small></div>
 
@@ -875,13 +869,6 @@ export default function SponsorWalletManager({ activePage = 'sponsor', onNavigat
         <p className="sponsor-muted">A local activity entry is not a substitute for the durable Sponsor ledger and a verified solidified Mainnet receipt.</p>
       </section>
     </div>}
-    {confirmationRequest && <div className="sponsor-operation-review-backdrop" role="presentation">
-      <section className="sponsor-operation-review-sheet" role="dialog" aria-modal="true" aria-labelledby="sponsor-operation-review-title">
-        <div className="sponsor-receipt-heading"><div><span className="sponsor-eyebrow">TRON TRANSFER · EXPLICIT APPROVAL</span><h3 id="sponsor-operation-review-title">{confirmationRequest.title}</h3><p>TRON Mainnet · Render-managed Sponsor signer</p></div></div>
-        <pre className="sponsor-operation-review-message">{confirmationRequest.message}</pre>
-        <p className="sponsor-muted">Nothing is signed or broadcast by opening this review. Continuing only authorizes the next guarded step shown above.</p>
-        <div className="sponsor-actions"><button type="button" className="sponsor-secondary" onClick={() => resolveSponsorConfirmation(false)}>Cancel</button><button type="button" className="sponsor-primary" onClick={() => resolveSponsorConfirmation(true)}>{confirmationRequest.confirmLabel}</button></div>
-      </section>
-    </div>}
+
   </section>
 }
