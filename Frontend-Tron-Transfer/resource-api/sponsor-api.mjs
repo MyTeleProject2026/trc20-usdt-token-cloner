@@ -1,12 +1,10 @@
-import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import pg from 'pg'
 import { isIP } from 'node:net'
 import { createSponsorTransactionEngine } from './sponsor-engine.mjs'
 import { normalizePostgresTlsMode } from './scripts/sponsor-ledger-database-identity.mjs'
 
 const { Pool } = pg
-const SESSION_TTL_MS = 15 * 60_000
-const CHALLENGE_TTL_MS = 5 * 60_000
 const INTENT_TTL_MS = 5 * 60_000
 const IDEMPOTENCY = /^[A-Za-z0-9._:-]{24,128}$/
 const TXID = /^[0-9a-f]{64}$/i
@@ -14,8 +12,6 @@ const SPONSOR_LEDGER_MIGRATION_VERSION = '20261126_sponsor_operations_ledger.sql
 const SPONSOR_LEDGER_MIGRATION_SHA256 = 'cb2f2a8e1eba285dc196dbc904c68996bdaf64b9c11d80bd56a87a5866d5d32a'
 const SPONSOR_RECIPIENT_MIGRATION_VERSION = '20261128_sponsor_arbitrary_trx_transfer.sql'
 const SPONSOR_RECIPIENT_MIGRATION_SHA256 = 'b03b9abd49bc255158ed9ea61baa51690dea66f2d66374ac97c8fe5373443239'
-const CONFIRMATION = 'CONFIRM TRON MAINNET SPONSOR TRANSACTION'
-const challenges = new Map()
 const intents = new Map()
 let pool
 const schemaPromises = new WeakMap()
@@ -55,9 +51,7 @@ function positiveSun(value) {
   return typeof value === 'string' && /^[1-9][0-9]{0,20}$/.test(value) && BigInt(value) <= (1n << 63n) - 1n
 }
 function cleanup(now = Date.now()) {
-  for (const [key, value] of challenges) if (value.expiresAt <= now) challenges.delete(key)
   for (const [key, value] of intents) if (value.expiresAt <= now) intents.delete(key)
-  while (challenges.size > 5000) challenges.delete(challenges.keys().next().value)
   while (intents.size > 5000) intents.delete(intents.keys().next().value)
 }
 async function readBody(req, maxBytes = 16_384) {
@@ -298,10 +292,6 @@ export function createSponsorResourceApi({
   authenticateManagedSession = null,
   authenticateOwnerAdminSession = null,
   managedSigner = null,
-  verifyMessage = async (message, signature) => {
-    const verifier = new TronWeb({ fullHost: 'https://api.trongrid.io' })
-    return verifier.trx.verifyMessageV2(message, signature)
-  },
   send,
   now = () => Date.now(),
 } = {}) {
@@ -835,7 +825,7 @@ export function createSponsorResourceApi({
       const intent = { intentId: randomBytes(24).toString('base64url'), sponsorAddress: session.address, ownerAddress, recipientAddress, operation, resource, amountSun, idempotencyKey, expiresAt }
       const message = intentMessage(intent)
       intents.set(intent.intentId, { ...intent, message })
-      return reply(res, 201, { success: true, intentId: intent.intentId, message, expiresAt: new Date(expiresAt).toISOString(), confirmationPhrase: CONFIRMATION }, origin)
+      return reply(res, 201, { success: true, intentId: intent.intentId, message, expiresAt: new Date(expiresAt).toISOString() }, origin)
     }
 
 
