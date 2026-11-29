@@ -232,18 +232,11 @@ test('Sponsor status reports selected database source but never returns hostname
 })
 
 
-test('Sponsor API rate limits use validated Cloudflare client IPs, not caller-controlled forwarding headers', async () => {
+test('retired Sponsor challenge route cannot mint independent wallet sessions', async () => {
   const { api } = setup()
-  const firstClient = { headers: { 'cf-connecting-ip': '198.51.100.10', 'x-forwarded-for': '203.0.113.77' } }
-  const results = []
-  for (let index = 0; index < 9; index += 1) {
-    results.push(await call(api, 'POST', '/api/sponsor/session/challenge', { address: SPONSOR }, null, OWNER_SESSION_FIXTURE, firstClient))
-  }
-  assert.deepEqual(results.slice(0, 8).map(result => result.status), Array(8).fill(201))
-  assert.equal(results[8].status, 429)
-  const secondClient = { headers: { 'cf-connecting-ip': '198.51.100.11', 'x-forwarded-for': '203.0.113.77' } }
-  const second = await call(api, 'POST', '/api/sponsor/session/challenge', { address: SPONSOR }, null, OWNER_SESSION_FIXTURE, secondClient)
-  assert.equal(second.status, 201)
+  const result = await call(api, 'POST', '/api/sponsor/session/challenge', { address: SPONSOR })
+  assert.equal(result.status, 410)
+  assert.equal(result.payload.error, 'SPONSOR_WALLET_AUTH_RETIRED_USE_APPLICATION_SESSION')
 })
 
 test('Sponsor-specific database URLs take precedence over shared application URLs', () => {
