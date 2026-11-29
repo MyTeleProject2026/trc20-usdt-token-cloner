@@ -484,18 +484,18 @@ export default function SponsorWalletManager({ activePage = 'sponsor', onNavigat
   }
 
   async function enrollSponsorWallet() {
-    if (busy || String(sharedOwnerPassword || '').length < 8 || authInitialPassword.length < 12) return
+    if (busy || authInitialPassword.trim().length < 32) return
     setBusy(true)
     try {
-      // One-time bootstrap only: the Owner Admin session already exists and
-      // its password verifier is shared with the independent Sponsor role.
+      // One-time identity enrollment uses the application session and a
+      // one-time bootstrap token; Sponsor has no separate password login.
       const status = await sponsorApiRequest('/api/sponsor/status')
       const configuredSponsor = typeof status?.sponsorAddress === 'string' ? status.sponsorAddress : ''
       const configuredOwner = typeof status?.ownerAddress === 'string' ? status.ownerAddress : ''
       if (!ADDRESS_PATTERN.test(configuredSponsor) || !ADDRESS_PATTERN.test(configuredOwner) || configuredSponsor === configuredOwner) throw new Error('OWNER_SPONSOR_IDENTITY_SEPARATION_REQUIRED')
       const ownerSession = await ownerAuth.session()
       if (!ownerSession?.success || ownerSession.address !== configuredOwner) throw new Error('OWNER_ADMIN_SESSION_REQUIRED')
-      const result = await sponsorAuth.enroll(sharedOwnerPassword, '', authInitialPassword)
+      const result = await sponsorAuth.enroll('', authInitialPassword.trim(), '')
       const session = await sponsorAuth.session()
       if (result?.address !== configuredSponsor || session?.address !== configuredSponsor) {
         await sponsorAuth.logout().catch(() => {})
@@ -503,14 +503,14 @@ export default function SponsorWalletManager({ activePage = 'sponsor', onNavigat
       }
       setSaved(true)
       setManagedSponsorAddress(session.address)
-      setVaultSaved(hasSavedSponsorWallet())
+      setVaultSaved(false)
       setReplacing(false)
-      setWallet(null)
+      setWallet({ address: session.address, managedSession: true, signerType: 'render-server-managed' })
       setAuthCsrfToken(session.csrfToken || '')
       setAuthInitialPassword('')
       setSnapshot(null)
       recordSecurityEvent(session.address, 'Sponsor role enrolled', 'The existing Sponsor identity was enrolled under the authenticated Owner Admin session.')
-      notify('success', 'Sponsor role enrolled', 'The Sponsor role is now paired with the single Owner Admin login. Import its existing private key into its independent encrypted local vault.')
+      notify('success', 'Sponsor workspace enrolled', 'The Sponsor identity is now available through the same application session. Its private key remains exclusively in Render backend secrets.')
     } catch (error) {
       notify('error', 'Sponsor enrollment failed', error instanceof Error ? error.message : 'Could not enroll the Sponsor account.')
     } finally { setBusy(false) }
