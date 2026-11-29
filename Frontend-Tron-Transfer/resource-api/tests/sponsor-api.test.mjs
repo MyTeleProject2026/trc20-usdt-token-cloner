@@ -680,10 +680,10 @@ test('transaction intent binds exact operation, resource, amount, wallets and id
   assert.match(result.payload.message, /Resource: ENERGY/)
   assert.match(result.payload.message, /Amount \(sun\): 127852400/)
   assert.match(result.payload.message, new RegExp(OWNER))
-  assert.equal(result.payload.confirmationPhrase, 'CONFIRM TRON MAINNET SPONSOR TRANSACTION')
+  assert.equal(result.payload.confirmationPhrase, undefined, 'the shared application session replaces transaction confirmation phrases')
 })
 
-test('legacy one-step endpoint rejects all Sponsor execution attempts after migration to two-phase local signing', async () => {
+test('legacy one-step endpoint rejects Sponsor execution after migration to managed automatic execution', async () => {
   const { api, calls } = setup()
   const token = await authenticated(api)
   const intent = await call(api, 'POST', '/api/sponsor/intent', {
@@ -699,7 +699,7 @@ test('legacy one-step endpoint rejects all Sponsor execution attempts after migr
 })
 
 
-test('Sponsor local transaction preparation refuses to run while the durable Mainnet write pause is active', async () => {
+test('Sponsor transaction preparation refuses to run while the durable Mainnet write pause is active', async () => {
   const queries = []
   const database = {
     async query(sql) {
