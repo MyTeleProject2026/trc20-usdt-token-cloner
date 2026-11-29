@@ -19,9 +19,11 @@ function makeRequest(method, headers = {}, body = null) {
   }
 }
 
-function makeApi({ recoveredAddress = owner, now = () => 1_800_000_000_000, recordAcceptance = async () => true } = {}) {
+function makeApi({ recoveredAddress = owner, now = () => 1_800_000_000_000, recordAcceptance = async () => true, managedSigner = null, env = { TRON_RENDER_SIGNING_ENABLED: 'true' } } = {}) {
   const replies = []
   const api = createWalletSignerAcceptanceApi({
+    env,
+    managedSigner,
     send: (_res, status, payload) => { replies.push({ status, payload }); return true },
     recordAcceptance,
     identityReport: {
@@ -206,4 +208,61 @@ test('Owner Admin migration permits durable signer acceptance audit records', as
   assert.match(sql, /'signer_acceptance_verified'/)
   assert.match(sql, /tron_transfer_wallet_auth_audit_signer_acceptance/)
   assert.match(sql, /wallet_role, created_at DESC/)
+})
+
+
+test('Render Owner and Sponsor signer identity checks are role-session bound and durably audited without signing or broadcast', async () => {
+  const audits = []
+  const { api, replies } = makeApi({
+    managedSigner: {
+      verifyWalletIdentity: async role => ({ role, address: role === 'owner' ? owner : sponsor, transactionSigned: false, broadcast: false }),
+    },
+    recordAcceptance: async details => { audits.push(details); return true },
+  })
+  for (const [role, address, sessionId] of [['owner', owner, 11], ['sponsor', sponsor, 22]]) {
+    const url = new URL('https://api.test/api/wallet-auth/' + role + '/signer-identity')
+    await api.handle(makeRequest('GET'), {}, url, origin)
+    const result = replies.pop()
+    assert.equal(result.status, 200)
+    assert.equal(result.payload.verified, true)
+    assert.equal(result.payload.auditRecorded, true)
+    assert.equal(result.payload.role, role)
+    assert.equal(result.payload.address, address)
+    assert.equal(result.payload.transactionSigned, false)
+    assert.equal(result.payload.broadcast, false)
+    assert.equal(result.payload.privateKeyReceived, false)
+    assert.equal(result.payload.privateKeyStored, false)
+    assert.equal('privateKey' in result.payload, false)
+    assert.equal(audits.at(-1).role, role)
+    assert.equal(audits.at(-1).address, address)
+    assert.equal(audits.at(-1).sessionId, sessionId)
+    assert.equal(audits.at(-1).source, 'render-server-signer')
+  }
+})
+
+test('Render signer identity mismatch or missing Neon audit fails closed', async () => {
+  const mismatch = makeApi({
+    managedSigner: { verifyWalletIdentity: async role => ({ address: role === 'owner' ? sponsor : sponsor }) },
+  })
+  await mismatch.api.handle(makeRequest('GET'), {}, new URL('https://api.test/api/wallet-auth/owner/signer-identity'), origin)
+  assert.equal(mismatch.replies.pop().status, 403)
+
+  const noAudit = makeApi({
+    managedSigner: { verifyWalletIdentity: async role => ({ address: role === 'owner' ? owner : sponsor }) },
+    recordAcceptance: async () => false,
+  })
+  await noAudit.api.handle(makeRequest('GET'), {}, new URL('https://api.test/api/wallet-auth/sponsor/signer-identity'), origin)
+  const result = noAudit.replies.pop()
+  assert.equal(result.status, 503)
+  assert.equal(result.payload.auditRecorded, false)
+  assert.equal(result.payload.broadcast, false)
+})
+
+test('Render signer identity route stays unavailable when the explicit server-signing flag is off', async () => {
+  const { api, replies } = makeApi({
+    env: { TRON_RENDER_SIGNING_ENABLED: 'false' },
+    managedSigner: { verifyWalletIdentity: async () => ({ address: owner }) },
+  })
+  await api.handle(makeRequest('GET'), {}, new URL('https://api.test/api/wallet-auth/owner/signer-identity'), origin)
+  assert.equal(replies.pop().status, 423)
 })
