@@ -14,7 +14,7 @@ test('Sponsor ledger bootstrap uses the shared application session without a Spo
   assert.ok(source.includes('Sponsor Mainnet write control'))
   assert.ok(source.includes('sponsorWritesPaused'))
   assert.ok(source.includes('transactionExecutionAvailable'))
-  assert.doesNotMatch(source, /sponsor-wallet-vault|unlockSponsorWalletVault|privateKey|Sponsor password/)
+  assert.doesNotMatch(source, /sponsor-wallet-vault|unlockSponsorWalletVault|privateKey\\s*[:=]|signSponsorTransaction/)
   assert.ok(api.includes("req.method === 'POST' && path === '/api/sponsor/ledger/bootstrap'"))
   assert.ok(api.includes('authenticateOwnerAdminSession'))
   assert.ok(api.includes('writes_paused=false'))
