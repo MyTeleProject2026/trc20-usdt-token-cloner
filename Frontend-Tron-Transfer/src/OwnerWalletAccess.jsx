@@ -20,7 +20,6 @@ function createSessionWallet(address) {
     managedSession: true,
     signerType: 'render-server-owner',
     authClient: ownerAuth,
-    ownerAdminPassword: '',
   }
 }
 
