@@ -591,7 +591,7 @@ export function createSponsorResourceApi({
           { id: 'sponsor-ledger-migration-checksum', state: databaseStatus === 'ready' ? 'passed' : 'blocked' },
           { id: 'backup-and-restore-attestation', state: ledgerDurabilityVerified ? 'passed' : 'blocked' },
           { id: 'sponsor-local-signer', state: localSignerReady && readiness.clientSigningAvailable === true ? 'passed' : 'blocked' },
-          { id: 'kms-signing-mode-configuration', state: kmsStatus.ready ? 'passed' : 'blocked' },
+          { id: 'managed-signing-mode-configuration', state: kmsStatus.ready ? 'passed' : 'blocked' },
           { id: 'mainnet-transaction-engine', state: readiness.enabled === true && readiness.broadcastAvailable === true ? 'passed' : 'blocked' },
           { id: 'sponsor-session-authentication', state: Boolean(sessionSecret(env)) ? 'passed' : 'blocked' },
           { id: 'writes-currently-paused', state: sponsorWritesPaused ? 'passed' : 'blocked' },
