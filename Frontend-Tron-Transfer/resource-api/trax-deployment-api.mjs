@@ -305,9 +305,6 @@ export function createTRAXDeploymentApi({
       let managedSignerReady = false
       try {
         if (managedServerSigning) {
-          const identityAdapter = makeTronWeb({ fullHost: mainnetHost(env), headers: rpcHeaders(env) })
-          assertRenderSignerConfiguration({ role: 'owner', env, tronWeb: identityAdapter })
-          assertRenderSignerConfiguration({ role: 'sponsor', env, tronWeb: identityAdapter })
           managedSignerReady = typeof managedSigner?.signPreparedTransaction === 'function'
         }
       } catch { managedSignerReady = false }
