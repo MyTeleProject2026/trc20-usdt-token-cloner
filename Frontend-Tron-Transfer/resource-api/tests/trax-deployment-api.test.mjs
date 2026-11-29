@@ -59,7 +59,7 @@ test('deployment readiness reports artifact and ledger gates without signing or 
  await api.handle(req(),res(),new URL('https://api.test/api/owner/deployment/readiness'),null)
  assert.equal(replies[0].status,200)
  assert.equal(replies[0].payload.readyForPreparation,true)
- assert.equal(replies[0].payload.signerCustody,'encrypted-local-owner-vault')
+ assert.equal(replies[0].payload.signerCustody,'render-signer-required')
  assert.equal(replies[0].payload.executionEnabled,false)
 })
 test('deployment readiness and confirmation block a mismatched database identity', async()=>{
@@ -153,7 +153,7 @@ test('deployment confirmation applies execution gates before any signing attempt
 
 test('deployment confirmation refuses to claim an operation without the Render Owner signer', async()=>{
  const {api,replies}=make({env:{
-  TRAX_DEPLOYMENT_EXECUTION_ENABLED:'true',
+  TRON_RENDER_SIGNING_ENABLED:'true',TRAX_DEPLOYMENT_EXECUTION_ENABLED:'true',
   TRAX_DEPLOYMENT_MAINNET_ACK:'CONFIRM_ARTIFACT_PINNED_TRAX_DEPLOYMENT',
   TRAX_DEPLOYMENT_LEDGER_DURABLE:'true',
   TRAX_DEPLOYMENT_LEDGER_BACKUP_VERIFIED:'true',
@@ -185,7 +185,7 @@ test('deployment confirmation persists Render Owner signature without broadcasti
  }}
  const fakeTron={fullNode:{headers:{}},address:{toHex:()=> '41'+'11'.repeat(20)} ,trx:{sendRawTransaction:async()=>{events.push('broadcast');assert.equal(state.value,'broadcast-unknown');return {result:true}}}}
  const {api,replies}=make({
-  env:{TRAX_DEPLOYMENT_EXECUTION_ENABLED:'true',TRAX_DEPLOYMENT_MAINNET_ACK:'CONFIRM_ARTIFACT_PINNED_TRAX_DEPLOYMENT',TRAX_DEPLOYMENT_LEDGER_DURABLE:'true',TRAX_DEPLOYMENT_LEDGER_BACKUP_VERIFIED:'true',TRAX_DEPLOYMENT_LEDGER_RESTORE_TESTED:'true'},
+  env:{TRON_RENDER_SIGNING_ENABLED:'true',TRAX_DEPLOYMENT_EXECUTION_ENABLED:'true',TRAX_DEPLOYMENT_MAINNET_ACK:'CONFIRM_ARTIFACT_PINNED_TRAX_DEPLOYMENT',TRAX_DEPLOYMENT_LEDGER_DURABLE:'true',TRAX_DEPLOYMENT_LEDGER_BACKUP_VERIFIED:'true',TRAX_DEPLOYMENT_LEDGER_RESTORE_TESTED:'true'},
   database:db,artifactLoader:async()=>artifact,tronWebFactory:()=>fakeTron,
   assertIntegrity:()=>true,predictAddress:()=> 'T'+'A'.repeat(33),estimateEnergy:async()=>({energyUsed:1}),readResources:async()=>({}),
   calculateBudget:()=>({}),assertBudget:()=>true,
@@ -217,7 +217,7 @@ test('signing stage never attempts a broadcast, even when execution gates are en
  }}
  const fakeTron={fullNode:{headers:{}},address:{toHex:()=> '41'+'11'.repeat(20)} ,trx:{}}
  const {api,replies}=make({
-  env:{TRAX_DEPLOYMENT_EXECUTION_ENABLED:'true',TRAX_DEPLOYMENT_MAINNET_ACK:'CONFIRM_ARTIFACT_PINNED_TRAX_DEPLOYMENT',TRAX_DEPLOYMENT_LEDGER_DURABLE:'true',TRAX_DEPLOYMENT_LEDGER_BACKUP_VERIFIED:'true',TRAX_DEPLOYMENT_LEDGER_RESTORE_TESTED:'true'},
+  env:{TRON_RENDER_SIGNING_ENABLED:'true',TRAX_DEPLOYMENT_EXECUTION_ENABLED:'true',TRAX_DEPLOYMENT_MAINNET_ACK:'CONFIRM_ARTIFACT_PINNED_TRAX_DEPLOYMENT',TRAX_DEPLOYMENT_LEDGER_DURABLE:'true',TRAX_DEPLOYMENT_LEDGER_BACKUP_VERIFIED:'true',TRAX_DEPLOYMENT_LEDGER_RESTORE_TESTED:'true'},
   database:db,artifactLoader:async()=>artifact,tronWebFactory:()=>fakeTron,
   assertIntegrity:()=>true,predictAddress:()=> 'T'+'A'.repeat(33),estimateEnergy:async()=>({energyUsed:1}),readResources:async()=>({}),calculateBudget:()=>({}),assertBudget:()=>true,
   session:{address:owner,sessionId:1},
@@ -243,7 +243,7 @@ test('broadcast endpoint requires exact transaction-specific approval and only b
  const row={operation_id:'123e4567-e89b-42d3-a456-426614174000',owner_address:owner,intent:{feeLimitSun:'1000000'},intent_sha256:'d'.repeat(64),artifact_sha256:'4'.repeat(64),creation_bytecode_sha256:'2'.repeat(64),runtime_bytecode_sha256:'3'.repeat(64),transaction_id:txID,unsigned_transaction:unsigned,signed_transaction:signed,state:'signed'}
  const db={async query(sql){if(sql.includes('to_regclass'))return {rows:[{deployments_table:'tron_transfer_deployments'}]};if(sql.includes('SELECT operation_id,owner_address,intent,intent_sha256'))return {rows:[row]};if(sql.includes("SET state='broadcast-unknown'")){events.push('persist-broadcast-intent');return {rows:[{operation_id:row.operation_id}]}}if(sql.includes("SET state='broadcast'")){events.push('persist-broadcast');return {rows:[]}}return {rows:[]}}}
  const {api,replies}=make({
-  env:{TRAX_DEPLOYMENT_EXECUTION_ENABLED:'true',TRAX_DEPLOYMENT_MAINNET_ACK:'CONFIRM_ARTIFACT_PINNED_TRAX_DEPLOYMENT',TRAX_DEPLOYMENT_LEDGER_DURABLE:'true',TRAX_DEPLOYMENT_LEDGER_BACKUP_VERIFIED:'true',TRAX_DEPLOYMENT_LEDGER_RESTORE_TESTED:'true'},
+  env:{TRON_RENDER_SIGNING_ENABLED:'true',TRAX_DEPLOYMENT_EXECUTION_ENABLED:'true',TRAX_DEPLOYMENT_MAINNET_ACK:'CONFIRM_ARTIFACT_PINNED_TRAX_DEPLOYMENT',TRAX_DEPLOYMENT_LEDGER_DURABLE:'true',TRAX_DEPLOYMENT_LEDGER_BACKUP_VERIFIED:'true',TRAX_DEPLOYMENT_LEDGER_RESTORE_TESTED:'true'},
   database:db,artifactLoader:async()=>artifact,tronWebFactory:()=>({address:{toHex:()=> '41'+'11'.repeat(20)}}),
   assertIntegrity:()=>true,predictAddress:()=> 'T'+'A'.repeat(33),estimateEnergy:async()=>({energyUsed:1}),readResources:async()=>({}),calculateBudget:()=>({}),assertBudget:()=>true,
   verifySigner:async()=>events.push('verify-signer'),verifyPermission:async()=>events.push('verify-permission'),
@@ -296,7 +296,7 @@ test('deployment confirmation verifies recovered signature and live permission b
  }}
  const fakeTron={fullNode:{headers:{}},address:{toHex:()=> '41'+'11'.repeat(20)} ,trx:{}}
  const {api,replies}=make({
-  env:{TRAX_DEPLOYMENT_EXECUTION_ENABLED:'true',TRAX_DEPLOYMENT_MAINNET_ACK:'CONFIRM_ARTIFACT_PINNED_TRAX_DEPLOYMENT',TRAX_DEPLOYMENT_LEDGER_DURABLE:'true',TRAX_DEPLOYMENT_LEDGER_BACKUP_VERIFIED:'true',TRAX_DEPLOYMENT_LEDGER_RESTORE_TESTED:'true'},
+  env:{TRON_RENDER_SIGNING_ENABLED:'true',TRAX_DEPLOYMENT_EXECUTION_ENABLED:'true',TRAX_DEPLOYMENT_MAINNET_ACK:'CONFIRM_ARTIFACT_PINNED_TRAX_DEPLOYMENT',TRAX_DEPLOYMENT_LEDGER_DURABLE:'true',TRAX_DEPLOYMENT_LEDGER_BACKUP_VERIFIED:'true',TRAX_DEPLOYMENT_LEDGER_RESTORE_TESTED:'true'},
   database:db,artifactLoader:async()=>({contractName:'Restricted1TRAX',compiler:'solc 0.8.25',artifactSha256:'4'.repeat(64),creationBytecodeSha256:'2'.repeat(64),runtimeBytecodeSha256:'3'.repeat(64),sourceSha256:'1'.repeat(64),abi:[],bytecode:'6000',deployedBytecode:'6001'}),
   tronWebFactory:()=>fakeTron,assertIntegrity:()=>true,predictAddress:()=> 'T'+'A'.repeat(33),
   estimateEnergy:async()=>({energyUsed:1}),readResources:async()=>({}),calculateBudget:()=>({}),assertBudget:()=>true,
@@ -334,7 +334,7 @@ test('deployment signature failure blocks durable signing record and broadcast',
  const db={async query(sql){if(sql.includes('to_regclass'))return {rows:[{deployments_table:'tron_transfer_deployments'}]};if(sql.includes("SET state='confirming'"))return {rows:[{operation_id:'123e4567-e89b-42d3-a456-426614174000',owner_address:owner,intent:{feeLimitSun:'1000000'},intent_sha256:'d'.repeat(64),artifact_sha256:'4'.repeat(64),creation_bytecode_sha256:'2'.repeat(64),runtime_bytecode_sha256:'3'.repeat(64),transaction_id:unsigned.txID,unsigned_transaction:unsigned,state:'confirming'}]};return {rows:[]}}}
  const fakeTron={fullNode:{headers:{}},address:{toHex:()=> '41'+'11'.repeat(20)} ,trx:{}}
  const {api,replies}=make({
-  env:{TRAX_DEPLOYMENT_EXECUTION_ENABLED:'true',TRAX_DEPLOYMENT_MAINNET_ACK:'CONFIRM_ARTIFACT_PINNED_TRAX_DEPLOYMENT',TRAX_DEPLOYMENT_LEDGER_DURABLE:'true',TRAX_DEPLOYMENT_LEDGER_BACKUP_VERIFIED:'true',TRAX_DEPLOYMENT_LEDGER_RESTORE_TESTED:'true'},
+  env:{TRON_RENDER_SIGNING_ENABLED:'true',TRAX_DEPLOYMENT_EXECUTION_ENABLED:'true',TRAX_DEPLOYMENT_MAINNET_ACK:'CONFIRM_ARTIFACT_PINNED_TRAX_DEPLOYMENT',TRAX_DEPLOYMENT_LEDGER_DURABLE:'true',TRAX_DEPLOYMENT_LEDGER_BACKUP_VERIFIED:'true',TRAX_DEPLOYMENT_LEDGER_RESTORE_TESTED:'true'},
   database:db,tronWebFactory:()=>fakeTron,assertIntegrity:()=>true,predictAddress:()=> 'T'+'A'.repeat(33),
   estimateEnergy:async()=>({energyUsed:1}),readResources:async()=>({}),calculateBudget:()=>({}),assertBudget:()=>true,
   session:{address:owner,sessionId:1},
