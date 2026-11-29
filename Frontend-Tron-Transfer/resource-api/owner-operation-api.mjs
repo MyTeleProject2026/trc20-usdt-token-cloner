@@ -13,7 +13,6 @@ const OWNER_NATIVE_TRX_MIGRATION_VERSION = '20261128_owner_native_trx_withdrawal
 const OWNER_NATIVE_TRX_MIGRATION_SHA256 = 'fc3ff5c770cc069dbfb810968a1b41072f079beb3de1f22a2672f8a38d0b5663'
 const USDT_TRANSFER_EVENT_TOPIC = 'ddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef'
 function mainnetHost() { return MAINNET }
-const CONFIRMATION_PHRASE = 'CONFIRM TRON MAINNET OWNER OPERATION'
 const TXID = /^[0-9a-f]{64}$/i
 const ADDRESS = /^T[1-9A-HJ-NP-Za-km-z]{33}$/
 const UINT = /^(?:0|[1-9][0-9]{0,77})$/
@@ -740,14 +739,14 @@ export function createOwnerOperationApi({
         return reply(res, 201, {
           success: true, replay: false, operationId: record.operation_id, state: 'awaiting-confirmation',
           operationType: normalized.operationType, method: normalized.method, args: normalized.args,
-          ownerAddress, contractAddress, preflight: result, confirmationPhrase: CONFIRMATION_PHRASE,
+          ownerAddress, contractAddress, preflight: result,
           intentSha256: String(record.intent_sha256 || '').trim(),
           transactionExpiresAt: transaction.raw_data?.expiration || null,
           unsignedTransaction: transaction,
           walletSignatureRequired: false, signingMode: signingMode(), executionEnabled: executionGateEnabled(env),
           automaticExecutionEnabled: env.TRON_MANAGED_AUTO_EXECUTION_ENABLED === 'true' && managedSigningReady(),
           note: executionGateEnabled(env)
-            ? 'Review the exact intent and submit a separate confirmation to sign and broadcast.'
+            ? 'The shared application session authorizes automatic Render signing and a single broadcast attempt once every independent Mainnet safety gate passes.'
             : 'Prepared for review only. Signing and broadcasting remain disabled until the execution and verified-ledger gates are enabled.',
         }, origin)
       }
@@ -962,7 +961,6 @@ export function createOwnerOperationApi({
             failureCode: current.failure_code || null, preflight: current.receipt?.preflight || null,
             method: current.intent?.method || null, args: current.intent?.args || null,
             feeLimitSun: current.intent?.feeLimitSun || null,
-            confirmationPhrase: current.state === 'awaiting-confirmation' ? CONFIRMATION_PHRASE : null,
             unsignedTransaction: current.state === 'awaiting-confirmation' && !current.transaction_id ? current.receipt?.unsignedTransaction || null : null,
             createdAt: current.created_at, updatedAt: current.updated_at,
           },
