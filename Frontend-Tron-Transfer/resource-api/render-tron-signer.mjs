@@ -59,10 +59,8 @@ export function assertRenderSignerConfiguration(options = {}) {
 export async function createRenderTronSigner({ env = process.env, tronWeb } = {}) {
   if (!tronWeb?.address?.fromHex) throw new TypeError('A Mainnet TronWeb address adapter is required')
 
-  const verifiedRoles = new Map()
   function verifyWalletIdentity(role) {
     const config = resolveRenderSignerConfiguration({ role, env, tronWeb })
-    verifiedRoles.set(role, config.expectedAddress)
     return Object.freeze({
       role,
       address: config.expectedAddress,
@@ -101,7 +99,7 @@ export async function createRenderTronSigner({ env = process.env, tronWeb } = {}
   }
 
   async function signPreparedTransaction({ role, transaction } = {}) {
-    const config = assertRenderSignerConfiguration({ role, env, tronWeb })
+    const config = resolveRenderSignerConfiguration({ role, env, tronWeb })
     if (!transaction || typeof transaction !== 'object' || Array.isArray(transaction)
       || !TXID.test(String(transaction.txID || ''))
       || !/^(?:[0-9a-f]{2})+$/i.test(String(transaction.raw_data_hex || ''))
