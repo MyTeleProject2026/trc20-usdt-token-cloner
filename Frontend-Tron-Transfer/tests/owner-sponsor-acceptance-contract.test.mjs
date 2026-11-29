@@ -46,7 +46,7 @@ test('Sponsor writes use the shared application session, Render signer and durab
   const ui = await read('../src/SponsorWalletManager.jsx')
   assert.ok(api.includes("path === '/api/sponsor/operations/prepare'"))
   assert.ok(api.includes("path === '/api/sponsor/operations/submit'"))
-  assert.ok(api.includes("body.autoExecute === true"))
+  assert.ok(api.includes("body.autoExecute !== true"))
   assert.ok(api.includes("env.TRON_MANAGED_AUTO_EXECUTION_ENABLED === 'true'"))
   assert.ok(api.includes("managedSigner.signPreparedTransaction({ role: 'sponsor', transaction: row.prepared_transaction })"))
   assert.ok(api.includes("body.signedTransaction !== undefined"))
