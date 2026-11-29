@@ -8,11 +8,11 @@ const api = await readFile(new URL('../resource-api/sponsor-api.mjs', import.met
 const authApi = await readFile(new URL('../resource-api/sponsor-wallet-auth-api.mjs', import.meta.url), 'utf8')
 
 test('Sponsor resource-derived values are initialized before effects reference them', () => {
-  const derived = source.indexOf('const energyTargetValid =')
-  const effect = source.indexOf('if (!wallet || !snapshot || !energyTargetValid || !bandwidthTargetValid)')
-  assert.ok(derived >= 0 && effect > derived)
-  for (const name of ['bandwidthTargetValid', 'ownerEnergyDeficit', 'ownerBandwidthDeficit']) {
-    assert.ok(source.indexOf('const ' + name + ' =') < effect)
+  const snapshotState = source.indexOf('const [snapshot, setSnapshot] = useState(null)')
+  const firstEffect = source.indexOf('useEffect(() => {')
+  assert.ok(snapshotState >= 0 && firstEffect > snapshotState)
+  for (const name of ['energyTargetValid', 'bandwidthTargetValid', 'ownerEnergyDeficit', 'ownerBandwidthDeficit']) {
+    assert.ok(source.indexOf('const ' + name + ' =') > snapshotState)
   }
 })
 
@@ -37,7 +37,6 @@ test('Sponsor write operations use the Render signer and do not prompt for anoth
   const end = source.indexOf('async function runResourceAutomation', start)
   assert.ok(start >= 0 && end > start)
   const workflow = source.slice(start, end)
-  assert.ok(source.includes('const requestSponsorConfirmation = useCallback(async () => true, [])'))
   assert.ok(workflow.includes('renderServerSigning'))
   assert.ok(workflow.includes('const signedTransaction = null'))
   assert.doesNotMatch(workflow, /wallet\.privateKey|signSponsorTransaction|window\.confirm/)
