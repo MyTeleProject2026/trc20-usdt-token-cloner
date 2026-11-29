@@ -24,6 +24,7 @@ test('Sponsor workspace accepts the one Owner application session and resolves t
   const secret = createWalletSessionSecrets()
   const database = createDatabase({
     session_id: 71,
+    session_owner_address: ownerAddress,
     csrf_hash: secret.csrfHash,
     session_group_id: 'shared-application-session',
     owner_address: ownerAddress,
@@ -56,6 +57,7 @@ test('Sponsor workspace requires the shared application CSRF proof for writes', 
   const secret = createWalletSessionSecrets()
   const database = createDatabase({
     session_id: 72,
+    session_owner_address: ownerAddress,
     csrf_hash: secret.csrfHash,
     session_group_id: 'shared-application-session',
     owner_address: ownerAddress,
