@@ -77,7 +77,7 @@ test('Sponsor Resource API requests reuse the application session and CSRF proof
   })
   assert.equal(calls[1].url, 'https://api.test/api/sponsor/intent')
   assert.equal(calls[1].options.credentials, 'include')
-  assert.equal(calls[1].options.headers['x-csrf-token'], 'sponsor-csrf')
+  assert.equal(calls[1].options.headers['x-csrf-token'], 'application-csrf')
   await assert.rejects(api.apiRequest('/api/wallet-auth/owner/session'), /MANAGED_WALLET_API_PATH_INVALID/)
 })
 
