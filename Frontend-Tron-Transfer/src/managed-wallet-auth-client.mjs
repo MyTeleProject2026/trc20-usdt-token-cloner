@@ -86,6 +86,7 @@ export function createManagedWalletAuthClient({
     verifySigningChallenge: (challengeId, signature) => request('/signing-challenge/verify', {
       method: 'POST', body: { challengeId, signature }, csrf: true,
     }),
+    signerIdentity: () => request('/signer-identity', { csrf: true }),
     sessions: () => request('/sessions'),
     revokeSession: sessionId => request('/sessions/' + encodeURIComponent(String(sessionId)) + '/revoke', { method: 'POST', csrf: true }),
     revokeOtherSessions: () => request('/sessions/revoke-others', { method: 'POST', csrf: true }),
