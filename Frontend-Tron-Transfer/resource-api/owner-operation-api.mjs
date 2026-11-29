@@ -481,7 +481,7 @@ async function preflight(tronWeb, transaction, ownerAddress, contractAddress, { 
 }
 
 export function createOwnerOperationApi({
-  env = process.env, send, authenticateManagedSession, database = null, kmsSigner = null,
+  env = process.env, send, authenticateManagedSession, database = null, managedSigner = null,
   fetchImpl = fetch, tronWebFactory = null,
   prepareTransaction = buildUnsigned, preflightTransaction = preflight,
   verifyContractState = verifyContract,
@@ -566,7 +566,7 @@ export function createOwnerOperationApi({
   const managedSigningRequested = () => env.TRON_RENDER_SIGNING_ENABLED === 'true'
   const managedSigningReady = () => {
     if (!managedSigningRequested() || env.TRON_KMS_SIGNING_ENABLED === 'true'
-      || typeof kmsSigner?.signPreparedTransaction !== 'function') return false
+      || typeof managedSigner?.signPreparedTransaction !== 'function') return false
     try {
       const tronWeb = makeTronWeb({ fullHost: mainnetHost(env), headers: rpcHeaders(env) })
       assertRenderSignerConfiguration({ role: 'owner', env, tronWeb })
@@ -863,11 +863,11 @@ export function createOwnerOperationApi({
           }
           let signed = signedCandidate
           if (managedSigningAvailable) {
-            const kmsResult = await kmsSigner.signPreparedTransaction({ role: 'owner', transaction: unsigned })
-            if (kmsResult?.signerAddress !== ownerAddress || !kmsResult?.signedTransaction) {
+            const managedResult = await managedSigner.signPreparedTransaction({ role: 'owner', transaction: unsigned })
+            if (managedResult?.signerAddress !== ownerAddress || !managedResult?.signedTransaction) {
               fail('OWNER_MANAGED_SIGNER_IDENTITY_MISMATCH', 503)
             }
-            signed = kmsResult.signedTransaction
+            signed = managedResult.signedTransaction
           }
           await verifySignedTransaction(tronWeb, signed, ownerAddress)
           if (normalized.operationType === 'usdt-transfer') verifyUsdtTransferIntent({ tronWeb, transaction: signed, ownerAddress, contractAddress: claimed.contract_address, recipientAddress: normalized.args[0], amountBaseUnits: normalized.args[1] })
