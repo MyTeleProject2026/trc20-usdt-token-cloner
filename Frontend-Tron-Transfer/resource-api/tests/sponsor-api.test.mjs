@@ -856,16 +856,14 @@ test('invalid resource combinations cannot create Sponsor intents', async () => 
 })
 
 
-test('independent Sponsor session authorizes its own operation intent without an Owner session', async () => {
+test('Sponsor operation intent uses the shared application session without requiring Owner Admin privileges', async () => {
   const { api } = setup({ applicationSessionFixture: '', authenticateOwnerAdminSession: null })
   const token = await authenticated(api)
   const body = {
     operation: 'topup', resource: 'TRX', amountSun: '1000000',
     idempotencyKey: 'sponsor-independent-topup-0123456789',
   }
-  const sponsorAuthorized = await call(api, 'POST', '/api/sponsor/intent', body, token, null, {
-    headers: { 'x-sponsor-admin-token': APPLICATION_SESSION_FIXTURE },
-  })
+  const sponsorAuthorized = await call(api, 'POST', '/api/sponsor/intent', body, token, null)
   assert.equal(sponsorAuthorized.status, 201)
   assert.equal(sponsorAuthorized.payload.success, true)
 })
