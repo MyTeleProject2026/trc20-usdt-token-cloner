@@ -891,7 +891,7 @@ test('Sponsor transaction preparation fails closed until ledger durability, back
 
   const prepared = await call(api, 'POST', '/api/sponsor/operations/prepare', {
     intentId: intent.payload.intentId,
-    confirmPhrase: intent.payload.confirmationPhrase,
+    autoExecute: true,
   }, token)
   assert.equal(prepared.status, 503)
   assert.equal(prepared.payload.error, 'sponsor-ledger-durability-not-verified')
