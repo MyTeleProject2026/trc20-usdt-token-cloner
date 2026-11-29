@@ -1256,7 +1256,7 @@ test('Sponsor Render signer persists the signed transaction before a single auto
     },
   }
   const engine = {
-    readiness: () => ({ configured: false, enabled: false, broadcastAvailable: false, clientSigningAvailable: true, ownerAddress: OWNER, sponsorAddress: SPONSOR, feePolicy: {} }),
+    readiness: () => ({ configured: true, enabled: true, broadcastAvailable: true, clientSigningAvailable: true, ownerAddress: OWNER, sponsorAddress: SPONSOR, feePolicy: {} }),
     prepare: async () => ({ success: true, transaction, sponsorAddress: SPONSOR, ownerAddress: OWNER, operation: 'stake', resource: 'ENERGY', amountSun: '1000000', feePolicy: { reserveSun: '2000000', maxBandwidthFeeSun: '0', requiredBandwidthFeeSun: '0' } }),
     submitSigned: async ({ onSigned }) => {
       await onSigned(transaction.txID)
@@ -1269,7 +1269,10 @@ test('Sponsor Render signer persists the signed transaction before a single auto
   }
   const databaseUrl = 'postgres://test_user:test_password@ep-test.ap-southeast-1.aws.neon.tech/sponsor?sslmode=require'
   const expectedDatabaseIdentitySha256 = sponsorDatabaseConnectionInfo({ DATABASE_URL: databaseUrl }).identityFingerprint
-  const { api } = setup({ database, databaseUrl, expectedDatabaseIdentitySha256, engine })
+  const { api, env } = setup({ database, databaseUrl, expectedDatabaseIdentitySha256, engine, managedSigner: { async signPreparedTransaction({ role, transaction: prepared }) { assert.equal(role, 'sponsor'); assert.equal(prepared.txID, transaction.txID); return { signerAddress: SPONSOR, signedTransaction: { ...prepared, signature: ['b'.repeat(130)] } } } } })
+  env.SPONSOR_WRITES_RELEASE_ENABLED = 'true'
+  env.SPONSOR_TRANSACTION_ENGINE_ENABLED = 'true'
+  env.SPONSOR_MAINNET_BROADCAST_ENABLED = 'true'
   const token = await authenticated(api)
   const intent = await call(api, 'POST', '/api/sponsor/intent', {
     operation: 'stake', resource: 'ENERGY', amountSun: '1000000', idempotencyKey: operationReference,
