@@ -17,6 +17,8 @@ import {
   assertTransactionPermission,
 } from '../src/tron-mainnet-preflight.mjs'
 import { loadPinnedTRAXDeploymentArtifact } from './trax-deployment-artifact.mjs'
+import { assertRenderSignerConfiguration } from './render-tron-signer.mjs'
+import { assertKmsSignerConfiguration } from './kms-tron-signer.mjs'
 import { predictMainnetContractAddress, recoverMainnetDeployment, waitForSolidifiedReceipt } from '../src/trax-mainnet.mjs'
 
 const { Pool } = pg
@@ -156,8 +158,10 @@ export function createTRAXDeploymentApi({
     if (readinessPath) {
       return send(res, 200, {
         success: true, network: 'TRON Mainnet', ownerAddress: session.address,
-        signerCustody: env.TRON_KMS_SIGNING_ENABLED === 'true' ? 'aws-kms-owner-key' : 'encrypted-local-owner-vault',
-        managedSigningEnabled: env.TRON_KMS_SIGNING_ENABLED === 'true', walletSignatureRequired: true,
+        signerCustody: env.TRON_RENDER_SIGNING_ENABLED === 'true' ? 'render-owner-server-secret'
+          : env.TRON_KMS_SIGNING_ENABLED === 'true' ? 'aws-kms-owner-key' : 'encrypted-local-owner-vault',
+        managedSigningEnabled: env.TRON_RENDER_SIGNING_ENABLED === 'true' || env.TRON_KMS_SIGNING_ENABLED === 'true',
+        walletSignatureRequired: env.TRON_RENDER_SIGNING_ENABLED !== 'true' && env.TRON_KMS_SIGNING_ENABLED !== 'true',
         artifact: artifact ? {
           contractName: artifact.contractName, compiler: artifact.compiler,
           sourceSha256: artifact.sourceSha256, creationBytecodeSha256: artifact.creationBytecodeSha256,
@@ -291,12 +295,27 @@ export function createTRAXDeploymentApi({
         return send(res, 400, { error: 'TRAX_DEPLOYMENT_CONFIRMATION_INVALID' }, origin)
       }
       if (!mainnetEnabled()) return send(res, 423, { error: 'TRAX_DEPLOYMENT_EXECUTION_GATES_LOCKED', message: 'Execution requires explicit Mainnet enablement plus verified ledger backup and restore gates.' }, origin)
-      const managedKmsSigning = env.TRON_KMS_SIGNING_ENABLED === 'true'
+      const renderSigning = env.TRON_RENDER_SIGNING_ENABLED === 'true'
+      const kmsSigning = env.TRON_KMS_SIGNING_ENABLED === 'true'
+      const managedServerSigning = renderSigning || kmsSigning
       const signedCandidate = body.signedTransaction
-      if (managedKmsSigning && (signedCandidate !== undefined || typeof kmsSigner?.signPreparedTransaction !== 'function')) {
-        return send(res, 503, { error: 'TRAX_DEPLOYMENT_KMS_SIGNER_UNAVAILABLE', message: 'Managed Owner KMS signing is enabled but its server-side signer is unavailable; local-signature fallback is prohibited.' }, origin)
+      let managedSignerReady = false
+      try {
+        if (renderSigning && !kmsSigning) {
+          const identityAdapter = makeTronWeb({ fullHost: mainnetHost(env), headers: rpcHeaders(env) })
+          assertRenderSignerConfiguration({ role: 'owner', env, tronWeb: identityAdapter })
+          assertRenderSignerConfiguration({ role: 'sponsor', env, tronWeb: identityAdapter })
+          managedSignerReady = typeof kmsSigner?.signPreparedTransaction === 'function'
+        } else if (kmsSigning && !renderSigning) {
+          assertKmsSignerConfiguration({ role: 'owner', env })
+          assertKmsSignerConfiguration({ role: 'sponsor', env })
+          managedSignerReady = typeof kmsSigner?.signPreparedTransaction === 'function'
+        }
+      } catch { managedSignerReady = false }
+      if (managedServerSigning && (!managedSignerReady || signedCandidate !== undefined)) {
+        return send(res, 503, { error: 'TRAX_DEPLOYMENT_MANAGED_SIGNER_UNAVAILABLE', message: 'The selected managed Owner signer is unavailable or conflicting; local-signature fallback is prohibited.' }, origin)
       }
-      if (!managedKmsSigning && (!signedCandidate || typeof signedCandidate !== 'object' || Array.isArray(signedCandidate)
+      if (!managedServerSigning && (!signedCandidate || typeof signedCandidate !== 'object' || Array.isArray(signedCandidate)
         || !Array.isArray(signedCandidate.signature) || signedCandidate.signature.length !== 1
         || !/^[0-9a-f]{130}$/i.test(String(signedCandidate.signature[0] || '')))) {
         return send(res, 409, { error: 'TRAX_DEPLOYMENT_OWNER_SIGNATURE_REQUIRED', message: 'Approve the exact prepared deployment with the unlocked encrypted local Owner Wallet first.' }, origin)
@@ -343,11 +362,11 @@ export function createTRAXDeploymentApi({
           || Number(unsigned.raw_data?.expiration || 0) > Date.now() + 10 * 60_000) fail('TRAX_DEPLOYMENT_PERSISTED_TRANSACTION_INVALID', 409)
         const predictedAddress = predictAddress(tronWeb, session.address, unsigned.txID)
         let signed = signedCandidate
-        if (managedKmsSigning) {
+        if (managedServerSigning) {
           const kmsResult = await kmsSigner.signPreparedTransaction({ role: 'owner', transaction: unsigned })
           if (kmsResult?.signerAddress !== session.address || kmsResult?.signedTransaction?.txID !== unsigned.txID
             || kmsResult?.signedTransaction?.raw_data_hex !== unsigned.raw_data_hex) {
-            fail('TRAX_DEPLOYMENT_KMS_SIGNER_IDENTITY_OR_TRANSACTION_MISMATCH', 403)
+            fail('TRAX_DEPLOYMENT_MANAGED_SIGNER_IDENTITY_OR_TRANSACTION_MISMATCH', 403)
           }
           signed = kmsResult.signedTransaction
         }
@@ -385,7 +404,7 @@ export function createTRAXDeploymentApi({
           success: true,
           deployment: { operationId, state: 'signed', transactionId: unsigned.txID, predictedContractAddress: predictedAddress },
           broadcastApproval: { required: true, transactionId: unsigned.txID, confirmationPhrase: 'BROADCAST TRӾ MAINNET ' + String(unsigned.txID).slice(0, 12).toUpperCase() },
-          message: 'The local Owner signature was verified and durably saved. Nothing was broadcast. Review the exact transaction ID and fee cap, then use the separate transaction-specific broadcast approval when ready.',
+          message: 'The Owner signature was verified and durably saved. Nothing was broadcast. Review the exact transaction ID and fee cap, then use the separate transaction-specific broadcast approval when ready.',
         }, origin)
       } catch (error) {
         await db.query(
