@@ -311,9 +311,9 @@ export default function SponsorWalletManager({ activePage = 'sponsor', onNavigat
       if (active) setSaved(status.enrolled === true)
     }).catch(() => { if (active) setSaved(null) })
 
-    // The configured Owner address is public Mainnet routing data, not an
-    // Owner-authentication session. Sponsor must be able to sign in and
-    // manage its own wallet while the Owner workspace is logged out.
+    // The configured Owner address is public Mainnet routing data. The shared
+    // application session authenticates both workspaces; the Owner Admin
+    // permission check below is only for guarded ledger administration.
     const statusRequest = sponsorApiRequest('/api/sponsor/status').then(status => {
       if (!active) return null
       setSponsorApiStatus(status)
