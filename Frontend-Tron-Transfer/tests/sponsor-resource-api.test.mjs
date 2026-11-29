@@ -32,7 +32,7 @@ test('Sponsor workspace shares the Owner application session and does not hold a
 test('Sponsor execution requires Render signing and rejects browser-supplied signatures', () => {
   assert.ok(ui.includes('renderServerSigning'))
   assert.ok(ui.includes('const signedTransaction = null'))
-  assert.ok(ui.includes("requestSponsorConfirmation = useCallback(async () => true"))
+  assert.doesNotMatch(ui, /requestSponsorConfirmation|window\\.confirm/)
   assert.ok(service.includes('authenticateManagedSession'))
   assert.ok(service.includes('managedSigner.signPreparedTransaction'))
   assert.ok(service.includes('sponsor-render-signer-required'))
