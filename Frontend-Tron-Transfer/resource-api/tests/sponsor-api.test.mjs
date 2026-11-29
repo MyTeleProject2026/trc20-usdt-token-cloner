@@ -204,7 +204,7 @@ test('Sponsor transaction preparation is blocked when the configured database id
   }, token)
   assert.equal(intent.status, 201)
   const prepared = await call(api, 'POST', '/api/sponsor/operations/prepare', {
-    intentId: intent.payload.intentId, confirmPhrase: intent.payload.confirmationPhrase,
+    intentId: intent.payload.intentId, autoExecute: true,
   }, token)
   assert.equal(prepared.status, 503)
   assert.equal(prepared.payload.error, 'sponsor-ledger-database-identity-not-accepted')
@@ -1031,7 +1031,7 @@ test('ambiguous Sponsor operation remains non-retryable when Mainnet reconciliat
   }
   const databaseUrl = 'postgres://test_user:test_password@ep-test.ap-southeast-1.aws.neon.tech/sponsor?sslmode=require'
   const expectedDatabaseIdentitySha256 = sponsorDatabaseConnectionInfo({ DATABASE_URL: databaseUrl }).identityFingerprint
-  const { api } = setup({ database, databaseUrl, expectedDatabaseIdentitySha256, engine })
+  const { api } = setup({ database, databaseUrl, expectedDatabaseIdentitySha256, engine, managedSigner: { async signPreparedTransaction({ role, transaction: prepared }) { assert.equal(role, 'sponsor'); assert.equal(prepared.txID, transaction.txID); return { signerAddress: SPONSOR, signedTransaction: { ...prepared, signature: ['b'.repeat(130)] } } } } })
   const token = await authenticated(api)
   const result = await call(api, 'GET', '/api/sponsor/operations/' + key, undefined, token)
   assert.equal(result.status, 200)
@@ -1213,7 +1213,7 @@ test('managed Sponsor session is rejected if its enrolled address no longer matc
   assert.equal(result.payload.error, 'sponsor-session-address-mismatch')
 })
 
-test('Sponsor local-signing API commits the signed transaction before a single broadcast attempt', async () => {
+test('Sponsor Render signer persists the signed transaction before a single automatic broadcast attempt', async () => {
   const timeline = []
   let persistedTransactionId = null
   let persistedSignedPayload = null
@@ -1273,13 +1273,13 @@ test('Sponsor local-signing API commits the signed transaction before a single b
   }, token)
   assert.equal(intent.status, 201)
   const prepared = await call(api, 'POST', '/api/sponsor/operations/prepare', {
-    intentId: intent.payload.intentId, confirmPhrase: intent.payload.confirmationPhrase,
+    intentId: intent.payload.intentId, autoExecute: true,
   }, token)
   assert.equal(prepared.status, 201, JSON.stringify({ intent: intent.payload, prepared: prepared.payload }))
   assert.equal(prepared.payload.unsignedTransaction.txID, transaction.txID)
   const signedTransaction = { ...transaction, signature: ['b'.repeat(130)] }
   const submitted = await call(api, 'POST', '/api/sponsor/operations/submit', {
-    operationReference, signedTransaction,
+    operationReference, autoExecute: true,
   }, token)
   assert.equal(submitted.status, 200)
   assert.equal(submitted.payload.solidified, true)
@@ -1291,11 +1291,11 @@ test('Sponsor local-signing API commits the signed transaction before a single b
 })
 
 
-test('Sponsor submit uses the server KMS signer behind the explicit gate and persists its exact payload before broadcast', async () => {
+test('Sponsor submit uses the Render signer and persists its exact payload before broadcast', async () => {
   const timeline = []
   let persistedTransactionId = null
   let persistedSignedPayload = null
-  let kmsCalls = 0
+  let renderSignerCalls = 0
   const operationReference = 'sponsor-kms-operation-reference-0001'
   const transaction = {
     txID: 'd'.repeat(64), raw_data_hex: '01'.repeat(20),
@@ -1346,18 +1346,15 @@ test('Sponsor submit uses the server KMS signer behind the explicit gate and per
   }
   const databaseUrl = 'postgres://test_user:test_password@ep-test.ap-southeast-1.aws.neon.tech/sponsor?sslmode=require'
   const expectedDatabaseIdentitySha256 = sponsorDatabaseConnectionInfo({ DATABASE_URL: databaseUrl }).identityFingerprint
-  const kmsSigner = {
+  const managedSigner = {
     async signPreparedTransaction({ role, transaction: prepared }) {
-      kmsCalls += 1
+      renderSignerCalls += 1
       assert.equal(role, 'sponsor')
       assert.equal(prepared.txID, transaction.txID)
       return { signerAddress: SPONSOR, signedTransaction }
     },
   }
-  const { api, env } = setup({ database, databaseUrl, expectedDatabaseIdentitySha256, engine, kmsSigner })
-  env.TRON_KMS_SIGNING_ENABLED = 'true'
-  env.OWNER_KMS_KEY_ARN = 'arn:aws:kms:ap-southeast-1:123456789012:key/00000000-0000-0000-0000-000000000001'
-  env.SPONSOR_KMS_KEY_ARN = 'arn:aws:kms:ap-southeast-1:123456789012:key/00000000-0000-0000-0000-000000000002'
+  const { api } = setup({ database, databaseUrl, expectedDatabaseIdentitySha256, engine, managedSigner })
   const token = await authenticated(api)
   const intent = await call(api, 'POST', '/api/sponsor/intent', {
     operation: 'stake', resource: 'ENERGY', amountSun: '1000000', idempotencyKey: operationReference,
@@ -1367,9 +1364,9 @@ test('Sponsor submit uses the server KMS signer behind the explicit gate and per
     intentId: intent.payload.intentId, confirmPhrase: intent.payload.confirmationPhrase,
   }, token)
   assert.equal(prepared.status, 201)
-  const submitted = await call(api, 'POST', '/api/sponsor/operations/submit', { operationReference }, token)
+  const submitted = await call(api, 'POST', '/api/sponsor/operations/submit', { operationReference, autoExecute: true }, token)
   assert.equal(submitted.status, 200, JSON.stringify(submitted.payload))
-  assert.equal(kmsCalls, 1)
+  assert.equal(renderSignerCalls, 1)
   assert.equal(persistedTransactionId, transaction.txID)
   assert.deepEqual(persistedSignedPayload, signedTransaction)
   assert.ok(timeline.indexOf('persist-signed') < timeline.indexOf('commit-signed'))
@@ -1377,7 +1374,7 @@ test('Sponsor submit uses the server KMS signer behind the explicit gate and per
   assert.ok(timeline.indexOf('broadcast') < timeline.indexOf('persist-final'))
 })
 
-test('Sponsor KMS mode fails closed when the server signer adapter is unavailable', async () => {
+test('Sponsor automatic execution fails closed when the Render signer adapter is unavailable', async () => {
   const databaseUrl = 'postgres://test_user:test_password@ep-test.ap-southeast-1.aws.neon.tech/sponsor?sslmode=require'
   const expectedDatabaseIdentitySha256 = sponsorDatabaseConnectionInfo({ DATABASE_URL: databaseUrl }).identityFingerprint
   const engine = {
@@ -1385,14 +1382,13 @@ test('Sponsor KMS mode fails closed when the server signer adapter is unavailabl
     prepare: async () => ({ success: true }),
     submitSigned: async () => ({ success: true }),
   }
-  const { api, env } = setup({ databaseUrl, expectedDatabaseIdentitySha256, engine })
-  env.TRON_KMS_SIGNING_ENABLED = 'true'
+  const { api } = setup({ databaseUrl, expectedDatabaseIdentitySha256, engine, managedSigner: null })
   const token = await authenticated(api)
   const result = await call(api, 'POST', '/api/sponsor/operations/submit', {
-    operationReference: 'sponsor-kms-unavailable-reference-0001',
+    operationReference: 'sponsor-render-unavailable-reference-0001', autoExecute: true,
   }, token)
   assert.equal(result.status, 503)
-  assert.equal(result.payload.error, 'sponsor-kms-signer-unavailable')
+  assert.equal(result.payload.error, 'sponsor-render-signer-unavailable')
 })
 
 test('Sponsor ledger bootstrap refuses a mismatched database identity before issuing any DDL', async () => {
