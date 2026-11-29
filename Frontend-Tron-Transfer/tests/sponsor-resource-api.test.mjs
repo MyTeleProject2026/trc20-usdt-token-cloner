@@ -15,8 +15,10 @@ test('Sponsor Wallet no longer falls back to the separate Token Studio API', () 
 
 test('Sponsor keeps an independent role session and local vault signing is gated by Mainnet acceptance', () => {
   assert.match(ui, /createManagedWalletAuthClient\(\{ role: 'sponsor'/)
-  assert.match(ui, /Owner Admin sign-in establishes the paired Sponsor role session automatically/)
-  assert.match(ui, /ownerAuth\.login\(authPassword, OWNER_ADMIN_LOGIN_EMAIL\)/)
+  assert.match(ui, /One Owner Admin sign-in authorizes both workspaces and establishes the paired Sponsor role session/)
+  assert.match(ui, /onRequestOwnerLogin = \(\) => \{\}/)
+  assert.doesNotMatch(ui, /ownerAuth\.login\(authPassword/)
+  assert.doesNotMatch(ui, /Login to Sponsor Workspace/)
   assert.match(ui, /sponsorAuth\.session\(\)/)
   assert.match(ui, /Owner Admin is the single application sign-in/)
   assert.match(ui, /credentials: 'include'/)
