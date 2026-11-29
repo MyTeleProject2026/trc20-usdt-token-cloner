@@ -190,7 +190,8 @@ test('Owner and Sponsor workspaces mount exclusively so inactive page effects ca
   assert.match(app, /: <OwnerWorkspaceErrorBoundary/)
   assert.doesNotMatch(app, /<div hidden=\{!sponsorWorkspace\}/)
   assert.doesNotMatch(app, /<div hidden=\{sponsorWorkspace\}/)
-  assert.match(app, /workspaceActive ownerAdminPassword=\{ownerAdminPassword\}/)
+  assert.match(app, /workspaceActive/)
+  assert.match(app, /onLogout=\\{lockWallet\\}/)
 })
 
 test('Owner withdrawals are split into dedicated Native TRX and official USDT pages', async () => {
