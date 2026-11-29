@@ -400,7 +400,7 @@ export function createTRAXDeploymentApi({
           success: true,
           deployment: { operationId, state: 'signed', transactionId: unsigned.txID, predictedContractAddress: predictedAddress },
           broadcastApproval: { required: true, transactionId: unsigned.txID, confirmationPhrase: 'BROADCAST TRӾ MAINNET ' + String(unsigned.txID).slice(0, 12).toUpperCase() },
-          message: 'The Owner signature was verified and durably saved. Nothing was broadcast. Review the exact transaction ID and fee cap, then use the separate transaction-specific broadcast approval when ready.',
+          message: 'The Render Owner signature was verified and durably saved. The authenticated application session authorizes the guarded broadcast request automatically when production gates permit; no second password, browser signature or manual confirmation is required.',
         }, origin)
       } catch (error) {
         await db.query(
