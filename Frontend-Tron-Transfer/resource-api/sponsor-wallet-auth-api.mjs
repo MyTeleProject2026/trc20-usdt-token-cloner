@@ -134,7 +134,7 @@ export function createSponsorWalletAuthApi({ env = process.env, database, send, 
   return {
     // Persist only the public identity and session metadata for a successful
     // sign-only check. Never store the message, signature, nonce, or key material.
-    async recordSignerAcceptance({ address, sessionId, verifiedAt, source = 'local-wallet-signature' }) {
+    async recordSignerAcceptance({ address, sessionId, verifiedAt, source = 'local-wallet-signature', verificationType = 'local-wallet-sign-message', signatureRecoveryVerified = false }) {
       const db = getPool()
       if (!db || !address || sessionId == null) return false
       await audit(db, 'signer_acceptance_verified', 'success', {
@@ -142,6 +142,8 @@ export function createSponsorWalletAuthApi({ env = process.env, database, send, 
         sessionId: String(sessionId),
         verifiedAt: String(verifiedAt || new Date().toISOString()),
         source: String(source || 'local-wallet-signature').slice(0, 64),
+        verificationType: String(verificationType || 'local-wallet-sign-message').slice(0, 80),
+        signatureRecoveryVerified: signatureRecoveryVerified === true,
       })
       return true
     },
