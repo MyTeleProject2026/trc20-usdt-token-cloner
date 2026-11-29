@@ -114,7 +114,6 @@ function pageFromLocation() {
 export default function App() {
   const [activePage, setActivePage] = useState(pageFromLocation)
   const [wallet, setWallet] = useState(null)
-  const [ownerAdminPassword, setOwnerAdminPassword] = useState('')
   const [walletError, setWalletError] = useState('')
   const [walletNotice, setWalletNotice] = useState('')
   const [ownerAccessOpen, setOwnerAccessOpen] = useState(false)
@@ -122,20 +121,19 @@ export default function App() {
 
   useEffect(() => {
     let active = true
-    const restoreOwnerSession = () => ownerAuthClient.session().then(session => {
-      if (active && session?.success && session.role === 'owner' && /^T[1-9A-HJ-NP-Za-km-z]{33}$/.test(String(session.address || ''))) {
+    const restoreApplicationSession = () => ownerAuthClient.session().then(session => {
+      if (!active) return
+      if (session?.success && session.role === 'owner' && /^T[1-9A-HJ-NP-Za-km-z]{33}$/.test(String(session.address || ''))) {
+        setWallet({ address: session.address, authClient: ownerAuthClient, managedSession: true, signerType: 'render-server-managed' })
+        setOwnerAccessOpen(false)
+      } else {
+        setWallet(null)
         setOwnerAccessOpen(true)
       }
-    }).catch(() => {})
-    void restoreOwnerSession()
-    window.addEventListener('tron-transfer:owner-session-refreshed', restoreOwnerSession)
-    return () => { active = false; window.removeEventListener('tron-transfer:owner-session-refreshed', restoreOwnerSession) }
-  }, [])
-
-  useEffect(() => {
-    const clearTransientOwnerPassword = () => setOwnerAdminPassword('')
-    window.addEventListener('tron-transfer:sponsor-device-ready', clearTransientOwnerPassword)
-    return () => window.removeEventListener('tron-transfer:sponsor-device-ready', clearTransientOwnerPassword)
+    }).catch(() => { if (active) setOwnerAccessOpen(true) })
+    void restoreApplicationSession()
+    window.addEventListener('tron-transfer:owner-session-refreshed', restoreApplicationSession)
+    return () => { active = false; window.removeEventListener('tron-transfer:owner-session-refreshed', restoreApplicationSession) }
   }, [])
 
   // Keep each workspace/page addressable and make browser Back/Forward work.
@@ -160,13 +158,12 @@ export default function App() {
     setOwnerAccessOpen(true)
   }
 
-  function acceptOwnerWallet(ownerWallet) {
-    setWallet(ownerWallet)
-    setOwnerAdminPassword(String(ownerWallet.ownerAdminPassword || ''))
+  function acceptOwnerWallet(applicationSession) {
+    setWallet(applicationSession)
     window.dispatchEvent(new Event('tron-transfer:owner-login-complete'))
     setOwnerAccessOpen(false)
     setWalletError('')
-    setWalletNotice('Owner application session authenticated and the encrypted local Owner Wallet is unlocked. Every transaction still requires explicit confirmation.')
+    setWalletNotice('Application authenticated. Both workspaces use this session and their separate backend-managed signers.')
   }
 
   function lockWallet() {
@@ -174,44 +171,12 @@ export default function App() {
     ownerAuthClient.logout().catch(() => {})
     window.dispatchEvent(new Event('tron-transfer:owner-session-ended'))
     setWallet(null)
-    setOwnerAdminPassword('')
     setOwnerAccessOpen(true)
     setActivePage('home')
-    setWalletNotice('Owner password session signed out and the local signing key has been cleared from memory.')
+    setWalletNotice('Application session signed out. Both workspaces are now locked.')
   }
 
 
-  useEffect(() => {
-    if (!wallet) return undefined
-    let idleTimer
-    let backgroundTimer
-    const lock = () => {
-      ownerAuthClient.logout().catch(() => {})
-      window.dispatchEvent(new Event('tron-transfer:owner-session-ended'))
-      setWallet(null)
-      setActivePage('home')
-      setOwnerAccessOpen(true)
-      setWalletNotice('Owner session automatically signed out and the local signing key was cleared. Sign in and unlock again to continue.')
-    }
-    const resetIdle = () => {
-      window.clearTimeout(idleTimer)
-      idleTimer = window.setTimeout(lock, 5 * 60 * 1000)
-    }
-    const onVisibility = () => {
-      window.clearTimeout(backgroundTimer)
-      if (document.visibilityState === 'hidden') backgroundTimer = window.setTimeout(lock, 60 * 1000)
-      else resetIdle()
-    }
-    for (const event of ['pointerdown','keydown','touchstart','scroll']) window.addEventListener(event, resetIdle, { passive: true })
-    document.addEventListener('visibilitychange', onVisibility)
-    resetIdle()
-    return () => {
-      window.clearTimeout(idleTimer)
-      window.clearTimeout(backgroundTimer)
-      for (const event of ['pointerdown','keydown','touchstart','scroll']) window.removeEventListener(event, resetIdle)
-      document.removeEventListener('visibilitychange', onVisibility)
-    }
-  }, [wallet])
 
   const sponsorWorkspace = activePage.startsWith('sponsor')
   const visibleNavItems = sponsorWorkspace ? NAV_ITEMS.filter(item => item.id.startsWith('sponsor')) : NAV_ITEMS.filter(item => !item.id.startsWith('sponsor'))
@@ -238,7 +203,7 @@ export default function App() {
       <main id="trax-workspace-main" className="trax-admin-content" tabIndex={-1}>
         {(walletError || walletNotice) && <div className={walletError ? 'trax-shell-alert error' : 'trax-shell-alert'} role={walletError ? 'alert' : 'status'}><AlertTriangle size={16}/><span>{walletError || walletNotice}</span><button onClick={() => {setWalletError('');setWalletNotice('')}} aria-label="Dismiss">×</button></div>}
         {sponsorWorkspace
-          ? <SponsorWorkspaceErrorBoundary activePage={activePage} onNavigate={setActivePage}><SponsorWalletManager activePage={activePage} onNavigate={setActivePage} onRequestOwnerLogin={connectWallet} workspaceActive ownerAdminPassword={ownerAdminPassword}/></SponsorWorkspaceErrorBoundary>
+          ? <SponsorWorkspaceErrorBoundary activePage={activePage} onNavigate={setActivePage}><SponsorWalletManager activePage={activePage} onNavigate={setActivePage} onRequestOwnerLogin={connectWallet} workspaceActive/></SponsorWorkspaceErrorBoundary>
           : <OwnerWorkspaceErrorBoundary activePage={activePage} onNavigate={setActivePage}>{activePage === 'home' ? <AetheriaMcpMesh wallet={wallet} onNavigate={setActivePage} compact/> : activePage === 'monitor' ? <AetheriaMcpMesh wallet={wallet} onNavigate={setActivePage}/> : activePage === 'profile' ? <OwnerAccountSecurity wallet={wallet} onConnect={connectWallet}/> : <TRXMainnetPanel wallet={wallet} onConnect={connectWallet} activePage={activePage === 'assets' ? 'portfolio' : activePage} onNavigate={setActivePage}/>}</OwnerWorkspaceErrorBoundary>}
       </main>
       {ownerAccessOpen && <OwnerWalletAccess onUnlock={acceptOwnerWallet} onClose={() => setOwnerAccessOpen(false)}/>}
