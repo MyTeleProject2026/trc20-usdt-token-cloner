@@ -1,0 +1,66 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
+import { SigningKey, computeAddress } from 'ethers'
+import { TronWeb } from 'tronweb'
+import { createRenderTronSigner, assertRenderSignerConfiguration } from '../render-tron-signer.mjs'
+
+const tronWeb = new TronWeb({ fullHost: 'https://api.trongrid.io' })
+const ownerKey = '0x' + '11'.repeat(32)
+const sponsorKey = '0x' + '22'.repeat(32)
+const addressFor = key => tronWeb.address.fromHex('41' + computeAddress(new SigningKey(key).publicKey).slice(2))
+const OWNER = addressFor(ownerKey)
+const SPONSOR = addressFor(sponsorKey)
+const env = {
+  TRON_RENDER_SIGNING_ENABLED: 'true',
+  TRON_OWNER_ADDRESS: OWNER,
+  SPONSOR_MAINNET_ADDRESS: SPONSOR,
+  TRON_OWNER_PRIVATE_KEY: ownerKey,
+  SPONSOR_MAINNET_PRIVATE_KEY: sponsorKey,
+}
+
+test('Render signer validates two distinct role keys against the existing Owner and Sponsor addresses', () => {
+  assert.equal(assertRenderSignerConfiguration({ role: 'owner', env, tronWeb }).expectedAddress, OWNER)
+  assert.equal(assertRenderSignerConfiguration({ role: 'sponsor', env, tronWeb }).expectedAddress, SPONSOR)
+  assert.throws(() => assertRenderSignerConfiguration({ role: 'admin', env, tronWeb }), error => error.code === 'RENDER_SIGNER_ROLE_INVALID')
+})
+
+test('Render signer fails closed when either role key is absent, shared, or mismatched', () => {
+  assert.throws(() => assertRenderSignerConfiguration({ role: 'owner', env: { ...env, SPONSOR_MAINNET_PRIVATE_KEY: '' }, tronWeb }), /RENDER_SIGNER_KEY_NOT_CONFIGURED:sponsor/)
+  assert.throws(() => assertRenderSignerConfiguration({ role: 'owner', env: { ...env, SPONSOR_MAINNET_PRIVATE_KEY: ownerKey }, tronWeb }), /RENDER_SIGNER_ROLE_KEYS_MUST_BE_DISTINCT/)
+  assert.throws(() => assertRenderSignerConfiguration({ role: 'owner', env: { ...env, TRON_OWNER_ADDRESS: SPONSOR }, tronWeb }), /RENDER_OWNER_SIGNER_ADDRESS_MISMATCH/)
+})
+
+test('Render signer remains disabled unless the explicit Render signing flag is enabled', () => {
+  assert.throws(() => assertRenderSignerConfiguration({ role: 'owner', env: { ...env, TRON_RENDER_SIGNING_ENABLED: 'false' }, tronWeb }), error => error.code === 'RENDER_SIGNING_DISABLED')
+})
+
+test('Owner and Sponsor signatures recover to their own addresses and preserve exact unsigned transaction bytes', async () => {
+  const signer = await createRenderTronSigner({ env, tronWeb })
+  const rawDataHex = '01'.repeat(32)
+  const txID = createHash('sha256').update(Buffer.from(rawDataHex, 'hex')).digest('hex')
+  const transaction = { txID, raw_data_hex: rawDataHex, raw_data: { contract: [] } }
+  const ownerIdentity = signer.verifyWalletIdentity('owner')
+  const sponsorIdentity = signer.verifyWalletIdentity('sponsor')
+  assert.equal(ownerIdentity.address, OWNER)
+  assert.equal(sponsorIdentity.address, SPONSOR)
+  assert.equal(ownerIdentity.broadcast, false)
+  assert.equal(sponsorIdentity.broadcast, false)
+
+  for (const [role, expectedAddress] of [['owner', OWNER], ['sponsor', SPONSOR]]) {
+    const result = await signer.signPreparedTransaction({ role, transaction })
+    assert.equal(result.signerAddress, expectedAddress)
+    assert.equal(result.signedTransaction.txID, txID)
+    assert.equal(result.signedTransaction.raw_data_hex, rawDataHex)
+    assert.deepEqual(result.signedTransaction.raw_data, transaction.raw_data)
+    assert.equal(result.signedTransaction.signature.length, 1)
+    assert.match(result.signedTransaction.signature[0], /^[0-9a-f]{130}$/)
+  }
+  assert.equal(Object.hasOwn(transaction, 'signature'), false)
+})
+
+test('Render signer refuses a mutated or malformed prepared transaction', async () => {
+  const signer = await createRenderTronSigner({ env, tronWeb })
+  await assert.rejects(signer.signPreparedTransaction({ role: 'owner', transaction: { txID: 'bad', raw_data_hex: '01' } }), /RENDER_UNSIGNED_TRANSACTION_INVALID/)
+  await assert.rejects(signer.signPreparedTransaction({ role: 'sponsor', transaction: { txID: 'a'.repeat(64), raw_data_hex: '01'.repeat(32) } }), /RENDER_UNSIGNED_TRANSACTION_ID_MISMATCH/)
+})
