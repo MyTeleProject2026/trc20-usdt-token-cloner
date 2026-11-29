@@ -476,13 +476,20 @@ function makeExecutionFixture(overrides = {}) {
       OWNER_OPERATION_LEDGER_RESTORE_TESTED: 'true',
       OWNER_OPERATION_EXECUTION_ENABLED: 'true',
       OWNER_OPERATION_MAINNET_ACK: 'CONFIRM_GUARDED_OWNER_EXECUTION',
+      TRON_RENDER_SIGNING_ENABLED: 'true',
+      TRON_MANAGED_AUTO_EXECUTION_ENABLED: 'true',
       ...overrides.env,
     },
     database: { async query() { return { rows: [{ operations_table: 'tron_transfer_owner_operations' }] } } },
     send: (_res, status, payload) => replies.push({ status, payload }),
     authenticateManagedSession: async () => ({ address: owner, sessionId: 9 }),
     ledgerFactory: () => overrides.ledger || ledger,
-    ...(overrides.kmsSigner ? { kmsSigner: overrides.kmsSigner } : {}),
+    managedSigner: overrides.managedSigner === undefined ? {
+      async signPreparedTransaction({ role, transaction }) {
+        assert.equal(role, 'owner')
+        return { signerAddress: owner, signedTransaction: { ...transaction, signature: ['a'.repeat(130)] } }
+      },
+    } : overrides.managedSigner,
     tronWebFactory: () => ({ trx: {} }),
     verifyContractState: async () => { counts.verify++ },
     verifyUnsignedTransaction: async () => {},
@@ -496,69 +503,26 @@ function makeExecutionFixture(overrides = {}) {
   return { api, operation, intentSha256, transitions, counts, replies, reconciledTransactions, ledger }
 }
 
-test('Owner confirmation verifies the encrypted local Owner Wallet signature and durably journals before broadcast', async () => {
+test('Owner confirmation uses the Render signer and durably journals before one broadcast attempt', async () => {
   const fixture = makeExecutionFixture()
-  const req = request('POST', {
-    confirmationPhrase: 'CONFIRM TRON MAINNET OWNER OPERATION',
-    intentSha256: fixture.intentSha256,
-    contractAddress: contract,
-    signedTransaction: { txID: 'b'.repeat(64), raw_data_hex: 'ab'.repeat(32), raw_data: { expiration: Date.now() + 60_000 }, signature: ['a'.repeat(130)] },
-  })
-  await fixture.api.handle(req, response(), new URL('https://api.test/api/owner/operations/a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11/confirm'), 'https://tron-transfer.onrender.com')
+  await fixture.api.handle(request('POST', {
+    autoExecute: true, intentSha256: fixture.intentSha256, contractAddress: contract,
+  }), response(), new URL('https://api.test/api/owner/operations/a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11/confirm'), 'https://tron-transfer.onrender.com')
   assert.equal(fixture.replies[0].status, 200)
   assert.equal(fixture.replies[0].payload.state, 'confirmed')
   assert.equal(fixture.counts.broadcast, 1)
   assert.equal(fixture.counts.signatureCheck, 1)
   assert.equal(fixture.reconciledTransactions[0]?.txID, 'b'.repeat(64))
-  assert.equal(fixture.reconciledTransactions[0]?.raw_data_hex, 'ab'.repeat(32))
   assert.deepEqual(fixture.transitions.map(item => item.state), ['signed', 'broadcast-unknown', 'broadcast', 'confirmed'])
 })
 
-
-test('Owner confirmation uses the server KMS signer only when the explicit KMS gate is enabled', async () => {
-  const signedTransaction = {
-    txID: 'b'.repeat(64), raw_data_hex: 'ab'.repeat(32),
-    raw_data: { expiration: Date.now() + 60_000 }, signature: ['c'.repeat(130)],
-  }
-  let kmsCalls = 0
-  const fixture = makeExecutionFixture({
-    env: {
-      TRON_KMS_SIGNING_ENABLED: 'true',
-      SPONSOR_MAINNET_ADDRESS: 'TSPz5ULCfd4zbMUCfF337KWyia8F1F5kYR',
-      OWNER_KMS_KEY_ARN: 'arn:aws:kms:ap-southeast-1:123456789012:key/00000000-0000-0000-0000-000000000001',
-      SPONSOR_KMS_KEY_ARN: 'arn:aws:kms:ap-southeast-1:123456789012:key/00000000-0000-0000-0000-000000000002',
-    },
-    kmsSigner: {
-      async signPreparedTransaction({ role, transaction }) {
-        kmsCalls += 1
-        assert.equal(role, 'owner')
-        assert.equal(transaction.txID, 'b'.repeat(64))
-        return { signerAddress: owner, signedTransaction }
-      },
-    },
-  })
+test('Owner confirmation refuses a Render signer when the adapter is unavailable', async () => {
+  const fixture = makeExecutionFixture({ managedSigner: null })
   await fixture.api.handle(request('POST', {
-    confirmationPhrase: 'CONFIRM TRON MAINNET OWNER OPERATION',
-    intentSha256: fixture.intentSha256,
-    contractAddress: contract,
+    autoExecute: true, intentSha256: fixture.intentSha256, contractAddress: contract,
   }), response(), new URL('https://api.test/api/owner/operations/a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11/confirm'), 'https://tron-transfer.onrender.com')
-  assert.equal(fixture.replies[0].status, 200, JSON.stringify(fixture.replies[0]))
-  assert.equal(kmsCalls, 1)
-  assert.equal(fixture.counts.signatureCheck, 1)
-  assert.equal(fixture.counts.broadcast, 1)
-  assert.deepEqual(fixture.transitions.map(item => item.state), ['signed', 'broadcast-unknown', 'broadcast', 'confirmed'])
-  assert.deepEqual(fixture.transitions[0].receipt.signedTransaction, signedTransaction)
-})
-
-test('Owner confirmation refuses KMS mode when the signer adapter is unavailable', async () => {
-  const fixture = makeExecutionFixture({ env: { TRON_KMS_SIGNING_ENABLED: 'true' } })
-  await fixture.api.handle(request('POST', {
-    confirmationPhrase: 'CONFIRM TRON MAINNET OWNER OPERATION',
-    intentSha256: fixture.intentSha256,
-    contractAddress: contract,
-  }), response(), new URL('https://api.test/api/owner/operations/a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11/confirm'), 'https://tron-transfer.onrender.com')
-  assert.equal(fixture.replies[0].status, 503)
-  assert.equal(fixture.replies[0].payload.error, 'OWNER_KMS_SIGNER_UNAVAILABLE')
+  assert.equal(fixture.replies[0].status, 423)
+  assert.equal(fixture.replies[0].payload.error, 'OWNER_MANAGED_AUTO_EXECUTION_DISABLED')
   assert.equal(fixture.counts.broadcast, 0)
   assert.equal(fixture.transitions.length, 0)
 })
