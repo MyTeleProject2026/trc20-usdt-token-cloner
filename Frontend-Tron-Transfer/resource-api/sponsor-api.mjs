@@ -395,7 +395,7 @@ export function createSponsorResourceApi({
     return true
   }
   const reply = (res, status, value, origin) => { send(res, status, value, origin); return true }
-  const localSponsorSigningImplemented = () => typeof engine.prepare === 'function' && typeof engine.submitSigned === 'function'
+  const sponsorExecutionProtocolImplemented = () => typeof engine.prepare === 'function' && typeof engine.submitSigned === 'function'
   function managedSigningStatus() {
     const renderMode = env.TRON_RENDER_SIGNING_ENABLED === 'true'
     if (!renderMode) return { enabled: false, ready: false, signingMode: 'render-required' }
@@ -417,7 +417,7 @@ export function createSponsorResourceApi({
         const managedStatus = managedSigningStatus()
         // The engine exposes the transaction submission protocol. Render performs
         // role-specific signing; wallet secrets are not required in the browser.
-        const engineExecutionProtocolReady = localSponsorSigningImplemented()
+        const engineExecutionProtocolReady = sponsorExecutionProtocolImplemented()
         const databaseConnection = sponsorDatabaseConnectionInfo(env)
         const dbConfigured = databaseConnection.configured
         const expectedDatabaseIdentity = typeof env.OWNER_ADMIN_EXPECTED_DATABASE_IDENTITY_SHA256 === 'string'
@@ -589,7 +589,7 @@ export function createSponsorResourceApi({
           engineConfigured: readiness.configured === true,
           engineEnabled: readiness.enabled === true,
           broadcastAvailable: readiness.broadcastAvailable === true,
-          clientSigningAvailable: readiness.clientSigningAvailable === true,
+          clientSigningAvailable: false,
           engineExecutionProtocolReady,
           managedSigningEnabled: managedStatus.enabled,
           managedSigningReady: managedStatus.ready,
@@ -902,7 +902,6 @@ export function createSponsorResourceApi({
       if (!databaseTargetIdentityMatches(env)) return reply(res, 503, { success: false, error: 'sponsor-ledger-database-identity-not-accepted' }, origin)
       if (!sponsorLedgerDurabilityVerified(env)) return reply(res, 503, { success: false, error: 'sponsor-ledger-durability-not-verified' }, origin)
       if (!managedSigningStatus().ready || typeof engine.prepare !== 'function') return reply(res, 423, { success: false, error: 'sponsor-render-signer-required' }, origin)
-      if (engine.readiness().clientSigningAvailable !== true) return reply(res, 423, { success: false, error: 'sponsor-mainnet-execution-gates-disabled' }, origin)
       if (!rateLimit(req, 'prepare', 5)) return reply(res, 429, { success: false, error: 'rate-limited' }, origin)
       let body
       try { body = await readBody(req) } catch (error) { return reply(res, error.status || 400, { success: false, error: error.message }, origin) }
