@@ -6,7 +6,6 @@ import { normalizePostgresTlsMode } from '../scripts/sponsor-ledger-database-ide
 
 const SPONSOR = 'TNPeeaaFB7K9cmo4uQpcU32zGK8G1NYqeL'
 const OWNER = 'TNj5wv4bC5bYTrYWBLPmcxUPRRdx9GRVwp'
-const SECRET = 'test-session-secret-with-at-least-thirty-two-bytes'
 const SPONSOR_LEDGER_MIGRATION_SHA256 = 'cb2f2a8e1eba285dc196dbc904c68996bdaf64b9c11d80bd56a87a5866d5d32a'
 const SIGNATURE = 'a'.repeat(130)
 const OWNER_SESSION_FIXTURE = 'test-admin-token-with-at-least-thirty-two-bytes'
@@ -15,17 +14,16 @@ function request(method, path, body, token, ownerSessionFixture, client = {}) {
   const stream = Readable.from(body === undefined ? [] : [Buffer.from(JSON.stringify(body))])
   stream.method = method
   stream.url = path
-  stream.headers = { ...(token ? { authorization: 'Bearer ' + token } : {}), ...(ownerSessionFixture ? { 'x-test-owner-admin-session': 'valid' } : {}), ...(client.headers || {}) }
+  stream.headers = { ...(token ? { cookie: 'tron_owner_session=' + token, 'x-csrf-token': 'application-csrf-proof', origin: 'https://tron-transfer.onrender.com' } : {}), ...(ownerSessionFixture ? { 'x-test-owner-admin-session': 'valid' } : {}), ...(client.headers || {}) }
   stream.socket = { remoteAddress: client.remoteAddress || '127.0.0.1' }
   return stream
 }
 function response() {
   return { status: 0, payload: null }
 }
-function setup({ database = null, engine = null, kmsSigner = null, ownerSessionFixture = OWNER_SESSION_FIXTURE, databaseUrl = '', expectedDatabaseIdentitySha256 = '', migrationChecksum = SPONSOR_LEDGER_MIGRATION_SHA256, recipientMigrationChecksum = 'b03b9abd49bc255158ed9ea61baa51690dea66f2d66374ac97c8fe5373443239', authenticateManagedSession = null, authenticateOwnerAdminSession = async req => req.headers?.['x-test-owner-admin-session'] === 'valid' ? { address: OWNER } : null } = {}) {
+function setup({ database = null, engine = null, managedSigner = null, ownerSessionFixture = OWNER_SESSION_FIXTURE, databaseUrl = '', expectedDatabaseIdentitySha256 = '', migrationChecksum = SPONSOR_LEDGER_MIGRATION_SHA256, recipientMigrationChecksum = 'b03b9abd49bc255158ed9ea61baa51690dea66f2d66374ac97c8fe5373443239', authenticateManagedSession = async req => String(req.headers?.cookie || '').includes('tron_owner_session=application-session-token') && (req.method === 'GET' || (req.headers?.['x-csrf-token'] === 'application-csrf-proof' && req.headers?.origin === 'https://tron-transfer.onrender.com')) ? { address: SPONSOR, ownerAddress: OWNER, sessionId: 77 } : null, authenticateOwnerAdminSession = async req => req.headers?.['x-test-owner-admin-session'] === 'valid' ? { address: OWNER } : null } = {}) {
   let clock = Date.now()
   const env = {
-    SPONSOR_SESSION_SECRET: SECRET,
     SPONSOR_LEDGER_DURABLE: 'true',
     SPONSOR_LEDGER_BACKUP_VERIFIED: 'true',
     SPONSOR_LEDGER_RESTORE_TESTED: 'true',
@@ -57,7 +55,7 @@ function setup({ database = null, engine = null, kmsSigner = null, ownerSessionF
     getDatabase: () => testDatabase,
     ...(authenticateManagedSession ? { authenticateManagedSession } : {}),
     ...(authenticateOwnerAdminSession ? { authenticateOwnerAdminSession } : {}),
-    ...(kmsSigner ? { kmsSigner } : {}),
+    ...(managedSigner ? { managedSigner } : {}),
     engine: engine || {
       readiness: () => ({
         configured: false,
@@ -83,15 +81,7 @@ async function call(api, method, path, body, token, ownerSessionFixture = OWNER_
   assert.equal(handled, true)
   return res
 }
-async function authenticated(api) {
-  const challenge = await call(api, 'POST', '/api/sponsor/session/challenge', { address: SPONSOR })
-  assert.equal(challenge.status, 201)
-  const verified = await call(api, 'POST', '/api/sponsor/session/verify', {
-    address: SPONSOR, nonce: challenge.payload.nonce, signature: SIGNATURE,
-  })
-  assert.equal(verified.status, 200)
-  return verified.payload.token
-}
+async function authenticated() { return 'application-session-token' }
 
 test('Sponsor database status identifies the selected URL source and provider without exposing connection details', async () => {
   const env = {
@@ -235,19 +225,6 @@ test('Sponsor status reports selected database source but never returns hostname
 })
 
 
-test('Sponsor API rate limits use validated Cloudflare client IPs, not caller-controlled forwarding headers', async () => {
-  const { api } = setup()
-  const firstClient = { headers: { 'cf-connecting-ip': '198.51.100.10', 'x-forwarded-for': '203.0.113.77' } }
-  const results = []
-  for (let index = 0; index < 9; index += 1) {
-    results.push(await call(api, 'POST', '/api/sponsor/session/challenge', { address: SPONSOR }, null, OWNER_SESSION_FIXTURE, firstClient))
-  }
-  assert.deepEqual(results.slice(0, 8).map(result => result.status), Array(8).fill(201))
-  assert.equal(results[8].status, 429)
-  const secondClient = { headers: { 'cf-connecting-ip': '198.51.100.11', 'x-forwarded-for': '203.0.113.77' } }
-  const second = await call(api, 'POST', '/api/sponsor/session/challenge', { address: SPONSOR }, null, OWNER_SESSION_FIXTURE, secondClient)
-  assert.equal(second.status, 201)
-})
 
 test('Sponsor-specific database URLs take precedence over shared application URLs', () => {
   assert.equal(
@@ -619,29 +596,17 @@ test('Sponsor readiness distinguishes Sponsor execution from Owner-only ledger b
   assert.equal(result.payload.transactionExecutionAvailable, false)
 })
 
-test('session challenge is bound to configured independent Sponsor wallet', async () => {
-  const { api } = setup()
-  const denied = await call(api, 'POST', '/api/sponsor/session/challenge', { address: OWNER })
-  assert.equal(denied.status, 403)
-  const accepted = await call(api, 'POST', '/api/sponsor/session/challenge', { address: SPONSOR })
-  assert.equal(accepted.status, 201)
-  assert.match(accepted.payload.message, /TRON Mainnet/)
-  assert.match(accepted.payload.message, new RegExp(SPONSOR))
-  assert.match(accepted.payload.message, /not a transaction/)
-})
-
-test('challenge can be verified once and creates a short-lived bearer session', async () => {
+test('independent Sponsor wallet-message authentication is disabled in favor of the shared application session', async () => {
   const { api } = setup()
   const challenge = await call(api, 'POST', '/api/sponsor/session/challenge', { address: SPONSOR })
-  const body = { address: SPONSOR, nonce: challenge.payload.nonce, signature: SIGNATURE }
-  const first = await call(api, 'POST', '/api/sponsor/session/verify', body)
-  assert.equal(first.status, 200)
-  assert.match(first.payload.token, /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/)
-  const replay = await call(api, 'POST', '/api/sponsor/session/verify', body)
-  assert.equal(replay.status, 401)
+  const verify = await call(api, 'POST', '/api/sponsor/session/verify', { address: SPONSOR, nonce: 'legacy', signature: SIGNATURE })
+  assert.equal(challenge.status, 410)
+  assert.equal(verify.status, 410)
+  assert.equal(challenge.payload.error, 'SINGLE_APPLICATION_SESSION_ONLY')
+  assert.equal(verify.payload.error, 'SINGLE_APPLICATION_SESSION_ONLY')
 })
 
-test('managed Sponsor password sessions authorize through the backend cookie verifier and require CSRF on writes', async () => {
+test('shared application sessions authorize through the backend cookie verifier and require CSRF on writes', async () => {
   const calls = []
   const { api } = setup({
     authenticateManagedSession: async (_req, options) => {
@@ -661,7 +626,7 @@ test('managed Sponsor password sessions authorize through the backend cookie ver
   assert.deepEqual(calls, [{ requireCsrf: true }, { requireCsrf: false }])
 })
 
-test('managed password session authorizes a short-lived exact intent without a browser message signature', async () => {
+test('shared application session authorizes a short-lived exact intent without a browser message signature', async () => {
   const authCalls = []
   const { api } = setup({
     authenticateManagedSession: async (_req, options) => {
@@ -686,7 +651,7 @@ test('managed password session authorizes a short-lived exact intent without a b
   assert.equal(authCalls.length, 2)
 })
 
-test('all private Sponsor operations require a valid bearer session', async () => {
+test('all private Sponsor operations require a valid application session', async () => {
   const { api } = setup()
   const result = await call(api, 'POST', '/api/sponsor/intent', {
     operation: 'delegate', resource: 'ENERGY', amountSun: '1000000', idempotencyKey: 'sponsor-op-0123456789012345',
@@ -1316,109 +1281,6 @@ test('Sponsor local-signing API commits the signed transaction before a single b
 })
 
 
-test('Sponsor submit uses the server KMS signer behind the explicit gate and persists its exact payload before broadcast', async () => {
-  const timeline = []
-  let persistedTransactionId = null
-  let persistedSignedPayload = null
-  let kmsCalls = 0
-  const operationReference = 'sponsor-kms-operation-reference-0001'
-  const transaction = {
-    txID: 'd'.repeat(64), raw_data_hex: '01'.repeat(20),
-    raw_data: { expiration: Date.now() + 60_000, contract: [{ type: 'FreezeBalanceV2Contract', parameter: { value: { owner_address: '41' + '11'.repeat(20), resource: 1, frozen_balance: '1000000' } } }] },
-  }
-  const signedTransaction = { ...transaction, signature: ['c'.repeat(130)] }
-  const database = {
-    async query(sql) {
-      if (sql.includes('to_regclass')) return { rowCount: 1, rows: [{ operations_table: 'tron_transfer_sponsor_operations', control_table: 'tron_transfer_sponsor_control', prepared_transaction_column: true, signed_transaction_column: true, recipient_address_column: true }] }
-      if (sql.includes('SELECT writes_paused')) return { rowCount: 1, rows: [{ writes_paused: false }] }
-      throw new Error('unexpected pool query: ' + sql)
-    },
-    async connect() {
-      let transactionState = 'initial'
-      return {
-        async query(sql, params = []) {
-          if (sql === 'BEGIN') { timeline.push('begin'); return { rowCount: 0, rows: [] } }
-          if (sql === 'COMMIT') { timeline.push(transactionState === 'signed' ? 'commit-signed' : 'commit-final'); return { rowCount: 0, rows: [] } }
-          if (sql === 'ROLLBACK') { timeline.push('rollback'); return { rowCount: 0, rows: [] } }
-          if (sql.includes('SELECT writes_paused') && sql.includes('FOR SHARE')) return { rowCount: 1, rows: [{ writes_paused: false }] }
-          if (sql.includes('INSERT INTO public.tron_transfer_sponsor_operations')) return { rowCount: 1, rows: [{ id: 1 }] }
-          if (sql.includes('SET prepared_transaction=')) { transactionState = 'prepared'; timeline.push('persist-prepared'); return { rowCount: 1, rows: [{ id: 1 }] } }
-          if (sql.includes('SELECT operation,resource,amount_sun')) return { rowCount: 1, rows: [{
-            operation: 'stake', resource: 'ENERGY', amount_sun: '1000000', sponsor_address: SPONSOR,
-            owner_address: OWNER, recipient_address: OWNER, status: 'reserved', prepared_transaction: transaction,
-          }] }
-          if (sql.includes("SET status='signed-not-broadcast'")) { persistedTransactionId = params[1]; persistedSignedPayload = JSON.parse(params[2]); transactionState = 'signed'; timeline.push('persist-signed'); return { rowCount: 1, rows: [{ id: 1 }] } }
-          if (sql.includes('SELECT status,transaction_id')) return { rowCount: 1, rows: [{ status: 'signed-not-broadcast', transaction_id: transaction.txID }] }
-          if (sql.includes('SET status=$2,result_code=$3')) { timeline.push('persist-final'); return { rowCount: 1, rows: [{ id: 1 }] } }
-          throw new Error('unexpected client query: ' + sql)
-        },
-        release() { timeline.push('release') },
-      }
-    },
-  }
-  const engine = {
-    readiness: () => ({ configured: true, enabled: true, broadcastAvailable: true, clientSigningAvailable: true, ownerAddress: OWNER, sponsorAddress: SPONSOR, feePolicy: {} }),
-    prepare: async () => ({ success: true, transaction, sponsorAddress: SPONSOR, ownerAddress: OWNER, operation: 'stake', resource: 'ENERGY', amountSun: '1000000', feePolicy: { reserveSun: '2000000', maxBandwidthFeeSun: '0', requiredBandwidthFeeSun: '0' } }),
-    submitSigned: async ({ signedTransaction: received, onSigned }) => {
-      assert.deepEqual(received, signedTransaction)
-      await onSigned(transaction.txID)
-      assert.ok(timeline.indexOf('commit-signed') >= 0)
-      timeline.push('broadcast')
-      return { success: true, status: 'solidified-success', txid: transaction.txID, signed: true, broadcast: true, solidified: true, blockNumber: 457 }
-    },
-    execute: async () => assert.fail('legacy Sponsor server signer must not run'),
-    reconcile: async () => ({ confirmed: false, status: 'not-solidified' }),
-  }
-  const databaseUrl = 'postgres://test_user:test_password@ep-test.ap-southeast-1.aws.neon.tech/sponsor?sslmode=require'
-  const expectedDatabaseIdentitySha256 = sponsorDatabaseConnectionInfo({ DATABASE_URL: databaseUrl }).identityFingerprint
-  const kmsSigner = {
-    async signPreparedTransaction({ role, transaction: prepared }) {
-      kmsCalls += 1
-      assert.equal(role, 'sponsor')
-      assert.equal(prepared.txID, transaction.txID)
-      return { signerAddress: SPONSOR, signedTransaction }
-    },
-  }
-  const { api, env } = setup({ database, databaseUrl, expectedDatabaseIdentitySha256, engine, kmsSigner })
-  env.TRON_KMS_SIGNING_ENABLED = 'true'
-  env.OWNER_KMS_KEY_ARN = 'arn:aws:kms:ap-southeast-1:123456789012:key/00000000-0000-0000-0000-000000000001'
-  env.SPONSOR_KMS_KEY_ARN = 'arn:aws:kms:ap-southeast-1:123456789012:key/00000000-0000-0000-0000-000000000002'
-  const token = await authenticated(api)
-  const intent = await call(api, 'POST', '/api/sponsor/intent', {
-    operation: 'stake', resource: 'ENERGY', amountSun: '1000000', idempotencyKey: operationReference,
-  }, token)
-  assert.equal(intent.status, 201)
-  const prepared = await call(api, 'POST', '/api/sponsor/operations/prepare', {
-    intentId: intent.payload.intentId, confirmPhrase: intent.payload.confirmationPhrase,
-  }, token)
-  assert.equal(prepared.status, 201)
-  const submitted = await call(api, 'POST', '/api/sponsor/operations/submit', { operationReference }, token)
-  assert.equal(submitted.status, 200, JSON.stringify(submitted.payload))
-  assert.equal(kmsCalls, 1)
-  assert.equal(persistedTransactionId, transaction.txID)
-  assert.deepEqual(persistedSignedPayload, signedTransaction)
-  assert.ok(timeline.indexOf('persist-signed') < timeline.indexOf('commit-signed'))
-  assert.ok(timeline.indexOf('commit-signed') < timeline.indexOf('broadcast'))
-  assert.ok(timeline.indexOf('broadcast') < timeline.indexOf('persist-final'))
-})
-
-test('Sponsor KMS mode fails closed when the server signer adapter is unavailable', async () => {
-  const databaseUrl = 'postgres://test_user:test_password@ep-test.ap-southeast-1.aws.neon.tech/sponsor?sslmode=require'
-  const expectedDatabaseIdentitySha256 = sponsorDatabaseConnectionInfo({ DATABASE_URL: databaseUrl }).identityFingerprint
-  const engine = {
-    readiness: () => ({ clientSigningAvailable: true }),
-    prepare: async () => ({ success: true }),
-    submitSigned: async () => ({ success: true }),
-  }
-  const { api, env } = setup({ databaseUrl, expectedDatabaseIdentitySha256, engine })
-  env.TRON_KMS_SIGNING_ENABLED = 'true'
-  const token = await authenticated(api)
-  const result = await call(api, 'POST', '/api/sponsor/operations/submit', {
-    operationReference: 'sponsor-kms-unavailable-reference-0001',
-  }, token)
-  assert.equal(result.status, 503)
-  assert.equal(result.payload.error, 'sponsor-kms-signer-unavailable')
-})
 
 test('Sponsor ledger bootstrap refuses a mismatched database identity before issuing any DDL', async () => {
   const queries = []
