@@ -82,10 +82,6 @@ export function createManagedWalletAuthClient({
     }),
     login: (password, email) => request('/login', { method: 'POST', body: { password, ...(typeof email === 'string' && email.trim() ? { email: email.trim().toLowerCase() } : {}) } }),
     session: () => request('/session'),
-    signingChallenge: () => request('/signing-challenge'),
-    verifySigningChallenge: (challengeId, signature) => request('/signing-challenge/verify', {
-      method: 'POST', body: { challengeId, signature }, csrf: true,
-    }),
     signerIdentity: () => request('/signer-identity', { csrf: true }),
     sessions: () => request('/sessions'),
     revokeSession: sessionId => request('/sessions/' + encodeURIComponent(String(sessionId)) + '/revoke', { method: 'POST', csrf: true }),
