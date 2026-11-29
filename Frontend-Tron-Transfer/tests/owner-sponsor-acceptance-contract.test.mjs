@@ -43,7 +43,7 @@ test('Sponsor operations use the same application session and only the Render Sp
   assert.ok(auth.includes("const COOKIE = 'tron_owner_session'"))
   assert.ok(auth.includes("s.wallet_role='owner'"))
   assert.ok(ui.includes('const signedTransaction = null'))
-  assert.ok(ui.includes("requestSponsorConfirmation = useCallback(async () => true"))
+  assert.doesNotMatch(ui, /requestSponsorConfirmation|window\\.confirm/)
   assert.doesNotMatch(ui, /signSponsorTransaction|wallet\.privateKey|tronWeb\.trx\.sign/)
 })
 
