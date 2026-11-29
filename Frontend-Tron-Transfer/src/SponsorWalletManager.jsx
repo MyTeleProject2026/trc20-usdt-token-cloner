@@ -433,23 +433,6 @@ export default function SponsorWalletManager({ activePage = 'sponsor', onNavigat
     return () => { active = false }
   }, [workspaceActive, sponsorAuth, ownerAuth, wallet?.address])
 
-  async function loginOwnerAdmin() {
-    if (busy) return
-    setBusy(true)
-    try {
-      const session = await ownerAuth.session()
-      if (!session?.success || typeof session.address !== 'string' || !ADDRESS_PATTERN.test(session.address)) {
-        throw new Error('Sign in through the main Owner Admin login to authorize guarded Sponsor administration.')
-      }
-      setOwnerAddress(session.address)
-      setOwnerAdminReady(true)
-      setOwnerAdminCsrfToken(session.csrfToken || '')
-      notify('success', 'Owner Admin session verified', 'The existing application session authorizes guarded Sponsor administration. No second password was requested.')
-    } catch (error) {
-      setOwnerAdminReady(false)
-      notify('error', 'Owner Admin session unavailable', error instanceof Error ? error.message : 'Could not verify the Owner Admin session.')
-    } finally { setBusy(false) }
-  }
 
   async function ensureOwnerAdmin() {
     const session = await ownerAuth.session()
@@ -1396,7 +1379,7 @@ This request is sent to the authenticated TRON Transfer Resource API. The Resour
       {activePage === 'sponsor' && <section className="sponsor-card sponsor-admin-authorization">
         <div className="sponsor-card-heading"><ShieldCheck/><div><h3>Owner Admin authorization</h3><p>{ownerAdminReady ? 'Owner account session verified for guarded Sponsor administration.' : 'The primary Owner Admin application session authorizes guarded Sponsor administration.'}</p></div></div>
         
-        <div className="sponsor-actions"><button type="button" className="sponsor-secondary" disabled={busy || ownerAdminReady} onClick={() => void loginOwnerAdmin()}>{ownerAdminReady ? 'Owner Admin session active' : 'Verify existing Owner Admin session'}</button></div>
+        <div className="sponsor-actions"><button type="button" className="sponsor-secondary" disabled={busy || ownerAdminReady} onClick={onRequestOwnerLogin}>{ownerAdminReady ? 'Owner Admin session active' : 'Sign in with Owner Admin'}</button></div>
         <p className="sponsor-muted">Sponsor transactions require only the independent Sponsor session and Sponsor CSRF proof. The Owner session is used only for the separately guarded ledger bootstrap and explicit pause/release controls. No static Sponsor Admin token is sent from the browser.</p>
         {wallet && <div className="sponsor-actions sponsor-home-shortcuts" aria-label="Sponsor workspace shortcuts"><button type="button" className="sponsor-secondary" onClick={() => onNavigate('sponsor-assets')}>Open Assets</button><button type="button" className="sponsor-secondary" onClick={() => onNavigate('sponsor-resources')}>Open Stake 2.0</button><button type="button" className="sponsor-secondary" onClick={() => onNavigate('sponsor-automation')}>Provide resources to Owner</button><button type="button" className="sponsor-secondary" onClick={() => onNavigate('sponsor-activity')}>View Activity</button></div>}
       </section>}
