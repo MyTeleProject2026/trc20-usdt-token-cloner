@@ -23,7 +23,7 @@ function request(method, path, body, token, applicationSessionFixture, client = 
 function response() {
   return { status: 0, payload: null }
 }
-function setup({ database = null, engine = null, managedSigner = null, kmsSigner = null, applicationSessionFixture = APPLICATION_SESSION_FIXTURE, databaseUrl = '', expectedDatabaseIdentitySha256 = '', migrationChecksum = SPONSOR_LEDGER_MIGRATION_SHA256, recipientMigrationChecksum = 'b03b9abd49bc255158ed9ea61baa51690dea66f2d66374ac97c8fe5373443239', authenticateManagedSession = async req => req.headers?.['x-test-application-session'] === 'application-session-fixture' ? { address: SPONSOR, sessionId: 9 } : null, authenticateOwnerAdminSession = async req => req.headers?.['x-test-application-session'] === 'application-session-fixture' ? { address: OWNER, sessionId: 9 } : null } = {}) {
+function setup({ database = null, engine = null, managedSigner = null, applicationSessionFixture = APPLICATION_SESSION_FIXTURE, databaseUrl = '', expectedDatabaseIdentitySha256 = '', migrationChecksum = SPONSOR_LEDGER_MIGRATION_SHA256, recipientMigrationChecksum = 'b03b9abd49bc255158ed9ea61baa51690dea66f2d66374ac97c8fe5373443239', authenticateManagedSession = async req => req.headers?.['x-test-application-session'] === 'application-session-fixture' ? { address: SPONSOR, sessionId: 9 } : null, authenticateOwnerAdminSession = async req => req.headers?.['x-test-application-session'] === 'application-session-fixture' ? { address: OWNER, sessionId: 9 } : null } = {}) {
   let clock = Date.now()
   const env = {
     SPONSOR_SESSION_SECRET: SECRET,
@@ -60,7 +60,7 @@ function setup({ database = null, engine = null, managedSigner = null, kmsSigner
     getDatabase: () => testDatabase,
     ...(authenticateManagedSession ? { authenticateManagedSession } : {}),
     ...(authenticateOwnerAdminSession ? { authenticateOwnerAdminSession } : {}),
-    ...(managedSigner || kmsSigner ? { managedSigner: managedSigner || kmsSigner } : {}),
+    ...(managedSigner ? { managedSigner } : {}),
     engine: engine || {
       readiness: () => ({
         configured: false,
