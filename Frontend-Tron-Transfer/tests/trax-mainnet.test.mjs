@@ -3,32 +3,31 @@ import assert from 'node:assert/strict'
 import { TronWeb } from 'tronweb'
 import { parseTokenUnits, formatTokenUnits, addressesEqual, assertMainnetWallet, parseBatchCreditRows, callMainnetView, calculateDeploymentResourceBudget, normalizeDeploymentEnergyEstimate, isMainnetEnergyEstimateUnavailable, getMainnetNativeBalance } from '../src/trax-mainnet.mjs'
 
-test('Owner Mainnet authorization accepts only the encrypted local Owner signer', () => {
-  const tronWeb = new TronWeb({
-    fullHost: 'https://api.trongrid.io',
-    privateKey: '0000000000000000000000000000000000000000000000000000000000000001',
-  })
+test('Owner Mainnet authorization accepts only the shared application session and Render signer identity', () => {
+  const tronWeb = new TronWeb({ fullHost: 'https://api.trongrid.io' })
+  const address = 'TNj5wv4bC5bYTrYWBLPmcxUPRRdx9GRVwp'
+  tronWeb.setAddress(address)
   const wallet = {
-    address: tronWeb.defaultAddress.base58,
+    address,
     tronWeb,
     provider: null,
-    signerType: 'encrypted-local-owner-vault',
+    managedSession: true,
+    signerType: 'render-server-owner',
   }
   assert.equal(assertMainnetWallet(wallet), tronWeb)
   assert.throws(
     () => assertMainnetWallet({ ...wallet, provider: { request() {} } }),
-    /External wallet providers are not supported/,
+    /Render-managed Owner signer/,
   )
   assert.throws(
-    () => assertMainnetWallet({ ...wallet, signerType: 'injected-wallet' }),
-    /External wallet providers are not supported/,
+    () => assertMainnetWallet({ ...wallet, signerType: 'browser-wallet' }),
+    /Render-managed Owner signer/,
   )
   assert.throws(
     () => assertMainnetWallet({ ...wallet, address: 'TNPeeaaFB7K9cmo4uQpcU32zGK8G1NYqeL' }),
-    /signer address does not match/,
+    /read-only adapter address does not match/,
   )
 })
-
 
 test('TRӾ amount conversion preserves six decimal places exactly', () => {
   assert.equal(parseTokenUnits('100'), '100000000')
