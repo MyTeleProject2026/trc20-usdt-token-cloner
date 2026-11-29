@@ -198,7 +198,7 @@ test('automatic deployment execution signs, persists and broadcasts once through
  assert.equal(replies[0].payload.recovery.automaticRebroadcast,false)
 })
 
-test('signing stage never attempts a broadcast, even when execution gates are enabled', async()=>{
+test('automatic deployment records an ambiguous broadcast and never retries it', async()=>{
  const state={value:'prepared'}, events=[]
  const artifact={contractName:'Restricted1TRAX',compiler:'solc 0.8.25',artifactSha256:'4'.repeat(64),creationBytecodeSha256:'2'.repeat(64),runtimeBytecodeSha256:'3'.repeat(64),sourceSha256:'1'.repeat(64),abi:[],bytecode:'6000',deployedBytecode:'6001'}
  const rawDataHex='bb'.repeat(32), txID=createHash('sha256').update(Buffer.from(rawDataHex,'hex')).digest('hex')
@@ -213,18 +213,18 @@ test('signing stage never attempts a broadcast, even when execution gates are en
  }}
  const fakeTron={fullNode:{headers:{}},address:{toHex:()=> '41'+'11'.repeat(20)} ,trx:{}}
  const {api,replies}=make({
-  env:{TRAX_DEPLOYMENT_EXECUTION_ENABLED:'true',TRAX_DEPLOYMENT_MAINNET_ACK:'CONFIRM_ARTIFACT_PINNED_TRAX_DEPLOYMENT',TRAX_DEPLOYMENT_LEDGER_DURABLE:'true',TRAX_DEPLOYMENT_LEDGER_BACKUP_VERIFIED:'true',TRAX_DEPLOYMENT_LEDGER_RESTORE_TESTED:'true'},
-  database:db,artifactLoader:async()=>artifact,tronWebFactory:()=>fakeTron,
+  env:{TRON_RENDER_SIGNING_ENABLED:'true',TRON_MANAGED_AUTO_EXECUTION_ENABLED:'true',TRAX_DEPLOYMENT_EXECUTION_ENABLED:'true',TRAX_DEPLOYMENT_MAINNET_ACK:'CONFIRM_ARTIFACT_PINNED_TRAX_DEPLOYMENT',TRAX_DEPLOYMENT_LEDGER_DURABLE:'true',TRAX_DEPLOYMENT_LEDGER_BACKUP_VERIFIED:'true',TRAX_DEPLOYMENT_LEDGER_RESTORE_TESTED:'true'},
+  database:db,artifactLoader:async()=>artifact,tronWebFactory:()=>fakeTron,managedSigner:{async signPreparedTransaction({transaction}){events.push('render-sign');return {signerAddress:owner,signedTransaction:{...transaction,signature:['c'.repeat(130)]}}}},
   assertIntegrity:()=>true,predictAddress:()=> 'T'+'A'.repeat(33),estimateEnergy:async()=>({energyUsed:1}),readResources:async()=>({}),calculateBudget:()=>({}),assertBudget:()=>true,
   session:{address:owner,sessionId:1},
   broadcastDeployment:async()=>{events.push('broadcast-attempt');throw new Error('socket reset')},
  })
- await api.handle(req('POST',{operationId:'123e4567-e89b-42d3-a456-426614174000',intentSha256:'d'.repeat(64),confirmationPhrase:'CONFIRM TRӾ MAINNET DEPLOYMENT',signedTransaction:signed}),res(),new URL('https://api.test/api/owner/deployment/confirm'),null)
- assert.deepEqual(events,['signed'])
- assert.equal(state.value,'signed')
- assert.equal(replies[0].status,200)
- assert.equal(replies[0].payload.broadcastApproval.required,true)
- assert.equal(events.includes('broadcast-attempt'),false)
+ await api.handle(req('POST',{operationId:'123e4567-e89b-42d3-a456-426614174000',intentSha256:'d'.repeat(64),autoExecute:true}),res(),new URL('https://api.test/api/owner/deployment/confirm'),null)
+ assert.deepEqual(events,['render-sign','signed','unknown','broadcast-attempt'])
+ assert.equal(state.value,'broadcast-unknown')
+ assert.equal(replies[0].status,202)
+ assert.equal(replies[0].payload.deployment.state,'broadcast-unknown')
+ assert.equal(replies[0].payload.recovery.automaticRebroadcast,false)
 })
 
 
