@@ -142,7 +142,7 @@ async function readResourceSnapshot(address, tronWeb) {
 }
 
 async function sponsorApiRequest(path, { method = 'GET', body, csrfToken = '' } = {}) {
-  const csrf = csrfToken || String(document.cookie || '').match(/(?:^|;\s*)tron_sponsor_csrf=([^;]+)/)?.[1]
+  const csrf = csrfToken || String(document.cookie || '').match(/(?:^|;\s*)tron_app_csrf=([^;]+)/)?.[1]
   const response = await fetch(RESOURCE_API + path, {
     method, cache: 'no-store', credentials: 'include',
     headers: {
@@ -332,8 +332,8 @@ export default function SponsorWalletManager({ activePage = 'sponsor', onNavigat
       return null
     })
 
-    // Owner authentication is checked independently and is used only for
-    // the explicitly guarded, one-time Sponsor ledger bootstrap.
+    // The same application session is checked for Owner Admin permissions used
+    // only by the guarded Sponsor ledger bootstrap and write-control actions.
     void ownerAuth.session().then(session => {
       if (!active) return
       const ownerSessionAddress = typeof session?.address === 'string' && ADDRESS_PATTERN.test(session.address)
@@ -348,8 +348,8 @@ export default function SponsorWalletManager({ activePage = 'sponsor', onNavigat
       }
     })
 
-    // Restore Sponsor authentication only after the public Mainnet Owner
-    // identity is known; this check does not require an Owner login.
+    // Restore Sponsor identity access using the already-authenticated application
+    // session after the configured Mainnet Owner identity is known.
     void statusRequest.then(async status => {
       if (!active || !status) return
       const session = await sponsorAuth.session()
