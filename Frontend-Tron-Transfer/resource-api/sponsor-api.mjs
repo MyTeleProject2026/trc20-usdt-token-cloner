@@ -186,6 +186,15 @@ export function sponsorDatabaseTargetIdentityInfo(env = process.env) {
   }
 }
 
+export function databaseTargetIdentityMatches(env = process.env) {
+  const info = sponsorDatabaseTargetIdentityInfo(env)
+  const expected = String(env.OWNER_ADMIN_EXPECTED_DATABASE_IDENTITY_SHA256 || '').trim().toLowerCase()
+  return info.configured === true
+    && /^[a-f0-9]{64}$/.test(expected)
+    && typeof info.identityFingerprint === 'string'
+    && info.identityFingerprint.toLowerCase() === expected
+}
+
 function getPool(env) {
   const connectionString = sponsorDatabaseConnectionString(env)
   if (!connectionString) return null
