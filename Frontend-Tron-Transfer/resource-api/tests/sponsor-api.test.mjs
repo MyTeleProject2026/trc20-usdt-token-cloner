@@ -6,7 +6,6 @@ import { normalizePostgresTlsMode } from '../scripts/sponsor-ledger-database-ide
 
 const SPONSOR = 'TNPeeaaFB7K9cmo4uQpcU32zGK8G1NYqeL'
 const OWNER = 'TNj5wv4bC5bYTrYWBLPmcxUPRRdx9GRVwp'
-const SECRET = 'test-session-secret-with-at-least-thirty-two-bytes'
 const SPONSOR_LEDGER_MIGRATION_SHA256 = 'cb2f2a8e1eba285dc196dbc904c68996bdaf64b9c11d80bd56a87a5866d5d32a'
 const SIGNATURE = 'a'.repeat(130)
 const APPLICATION_SESSION_FIXTURE = 'application-session-fixture'
@@ -26,7 +25,6 @@ function response() {
 function setup({ database = null, engine = null, managedSigner = null, databaseUrl = '', expectedDatabaseIdentitySha256 = '', migrationChecksum = SPONSOR_LEDGER_MIGRATION_SHA256, recipientMigrationChecksum = 'b03b9abd49bc255158ed9ea61baa51690dea66f2d66374ac97c8fe5373443239', authenticateManagedSession = async req => req.headers?.['x-test-application-session'] === 'application-session-fixture' ? { address: SPONSOR, sessionId: 9 } : null, authenticateOwnerAdminSession = async req => req.headers?.['x-test-application-session'] === 'application-session-fixture' ? { address: OWNER, sessionId: 9 } : null } = {}) {
   let clock = Date.now()
   const env = {
-    SPONSOR_SESSION_SECRET: SECRET,
     TRON_RENDER_SIGNING_ENABLED: 'true',
     TRON_MANAGED_AUTO_EXECUTION_ENABLED: 'true',
     SPONSOR_LEDGER_DURABLE: 'true',
