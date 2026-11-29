@@ -169,7 +169,7 @@ test('Sponsor pre-release checklist is distinct from live transaction execution 
 
 test('Sponsor security-event callback is initialized before the auto-restore effect reads it', () => {
   const callback = source.indexOf('const recordSecurityEvent = useCallback(')
-  const restoreEffect = source.indexOf('// Restore the paired Sponsor role')
+  const restoreEffect = source.indexOf('// Both workspaces consume the same Owner application session.')
   const dependency = source.indexOf('recordSecurityEvent])', restoreEffect)
   assert.notEqual(callback, -1, 'security-event callback must remain memoized')
   assert.notEqual(restoreEffect, -1, 'paired Sponsor auto-restore effect must exist')
@@ -195,11 +195,11 @@ test('Sponsor render boundary exposes a component trace and a full-application r
 
 test('Sponsor auto-restore callback is initialized before the effect and its dependency list', () => {
   const callback = source.indexOf('const recordSecurityEvent = useCallback(')
-  const restoreMarker = source.indexOf('// Restore the paired Sponsor role')
+  const restoreMarker = source.indexOf('// Both workspaces consume the same Owner application session.')
   const restoreEffect = source.indexOf('useEffect(() => {', restoreMarker)
-  const restoreDependencies = source.indexOf('[sharedOwnerPassword, vaultSaved, wallet, ownerAuth, sponsorAuth, notify, recordSecurityEvent]', restoreEffect)
+  const restoreDependencies = source.indexOf('[ownerAuth, sponsorAuth]', restoreEffect)
   assert.ok(callback >= 0 && restoreMarker > callback, 'recordSecurityEvent must be initialized before the auto-restore effect')
-  assert.ok(restoreEffect > restoreMarker && restoreDependencies > restoreEffect, 'the paired-session restoration effect and dependency list must remain present')
+  assert.ok(restoreEffect > restoreMarker && restoreDependencies > restoreEffect, 'the shared-session restoration effect and dependency list must remain present')
 })
 
 test('Owner shell and Sponsor component share the graphite-and-gold exchange design tokens', async () => {
@@ -301,19 +301,19 @@ test('Production frontend emits source maps so minified Sponsor runtime exceptio
 })
 
 
-test('Sponsor write operations use in-app full-screen review gates before intent preparation, transaction preparation and local signing', async () => {
+test('Sponsor write operations use the shared session and Render signer without a second approval or browser signature', async () => {
   const sponsor = await readFile(new URL('../src/SponsorWalletManager.jsx', import.meta.url), 'utf8')
   const styles = await readFile(new URL('../src/sponsor-wallet.css', import.meta.url), 'utf8')
   const start = sponsor.indexOf('async function submitResourceTransaction')
   const end = sponsor.indexOf('async function runResourceAutomation', start)
   assert.ok(start >= 0 && end > start, 'Sponsor operation workflow must be present')
   const workflow = sponsor.slice(start, end)
-  assert.equal((workflow.match(/requestSponsorConfirmation\(/g) || []).length, 3)
+  assert.match(sponsor, /requestSponsorConfirmation = useCallback\(async \(\) => true/)
+  assert.match(workflow, /renderServerSigning/)
+  assert.match(workflow, /const signedTransaction = null/)
+  assert.doesNotMatch(workflow, /wallet\.privateKey|signSponsorTransaction/)
   assert.doesNotMatch(workflow, /window\.confirm/)
-  assert.match(sponsor, /sponsor-operation-review-sheet/)
-  assert.match(sponsor, /Approve local Sponsor signing/)
-  assert.match(styles, /\.sponsor-operation-review-backdrop/)
-  assert.match(styles, /\.sponsor-operation-review-message/)
+  assert.match(sponsor, /Render-managed Sponsor signer/)
 })
 
 test('final exchange theme normalizes legacy Owner and Sponsor surfaces', async () => {
