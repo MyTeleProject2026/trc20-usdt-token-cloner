@@ -28,7 +28,7 @@ export function createManagedWalletAuthClient({
     if (body !== undefined) headers['content-type'] = 'application/json'
     if (enrollmentToken) headers['x-' + walletRole + '-enrollment-token'] = enrollmentToken
     if (csrf) {
-      const token = csrfToken || readCsrfCookie(cookieReader(), walletRole)
+      const token = csrfToken || readCsrfCookie(cookieReader(), 'owner')
       if (!token) throw new Error('WALLET_AUTH_CSRF_TOKEN_MISSING')
       headers['x-csrf-token'] = token
     }
@@ -58,7 +58,7 @@ export function createManagedWalletAuthClient({
     const requestHeaders = { accept: 'application/json', ...headers }
     if (body !== undefined) requestHeaders['content-type'] = 'application/json'
     if (csrf) {
-      const token = csrfToken || readCsrfCookie(cookieReader(), walletRole)
+      const token = csrfToken || readCsrfCookie(cookieReader(), 'owner')
       if (!token) throw new Error('WALLET_AUTH_CSRF_TOKEN_MISSING')
       requestHeaders['x-csrf-token'] = token
     }
