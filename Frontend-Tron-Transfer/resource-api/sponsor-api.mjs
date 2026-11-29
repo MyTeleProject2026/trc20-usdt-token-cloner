@@ -352,6 +352,7 @@ export function createSponsorResourceApi({
   authenticateManagedSession = null,
   authenticateOwnerAdminSession = null,
   managedSigner = null,
+  managedSignerReadyOverride = null,
   verifyMessage = async (message, signature) => {
     const verifier = new TronWeb({ fullHost: 'https://api.trongrid.io' })
     return verifier.trx.verifyMessageV2(message, signature)
@@ -398,6 +399,10 @@ export function createSponsorResourceApi({
   const sponsorExecutionProtocolImplemented = () => typeof engine.prepare === 'function' && typeof engine.submitSigned === 'function'
   function managedSigningStatus() {
     const renderMode = env.TRON_RENDER_SIGNING_ENABLED === 'true'
+    if (typeof managedSignerReadyOverride === 'function') {
+      const ready = managedSignerReadyOverride() === true && typeof managedSigner?.signPreparedTransaction === 'function'
+      return { enabled: true, ready, signingMode: ready ? 'render-server' : 'render-unavailable' }
+    }
     if (!renderMode) return { enabled: false, ready: false, signingMode: 'render-required' }
     if (typeof managedSigner?.signPreparedTransaction !== 'function') return { enabled: true, ready: false, signingMode: 'render-unavailable' }
     try {
