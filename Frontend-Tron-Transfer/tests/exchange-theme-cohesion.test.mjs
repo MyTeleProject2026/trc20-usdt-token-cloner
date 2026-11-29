@@ -40,7 +40,8 @@ test('exchange theme changes presentation only and retains existing Owner and Sp
   for (const route of ['sponsor','sponsor-assets','sponsor-resources','sponsor-automation','sponsor-activity']) {
     assert.ok(app.includes("id: '" + route + "'"), 'missing existing Sponsor route: ' + route)
   }
-  assert.ok(sponsor.includes('requestSponsorConfirmation'))
-  assert.ok(sponsor.includes('signSponsorTransaction'))
+  assert.ok(sponsor.includes('automaticExecutionAvailable'))
+  assert.ok(sponsor.includes('autoExecute: true'))
+  assert.doesNotMatch(sponsor, /requestSponsorConfirmation|signSponsorTransaction|confirmationRequest|\.trx\.sign\(/)
   assert.ok(panel.includes('issueOwnerSupply') && panel.includes('batchCredit') && panel.includes('unpauseTransfers'))
 })
