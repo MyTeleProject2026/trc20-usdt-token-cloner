@@ -418,7 +418,7 @@ export default function TRXMainnetPanel({ wallet, onConnect, activePage = 'home'
               contractAddress: recoveredOperation.contractAddress || result.contractAddress || tokenAddress,
             },
           })
-          recoveredOperation = executed.operation || recoveredOperation
+          recoveredOperation = { ...recoveredOperation, ...executed }
           setNotice(executed.solidified
             ? 'The recovered Owner operation was signed, broadcast once and verified in solidified Mainnet.'
             : 'The recovered Owner operation was processed by Render. Reconcile its original transaction ID; no automatic retry is permitted.')
@@ -440,7 +440,7 @@ export default function TRXMainnetPanel({ wallet, onConnect, activePage = 'home'
             contractAddress: result.contractAddress || result.contract_address || tokenAddress,
           },
         })
-        setPendingOperation(current => current ? { ...current, ...executionResult.operation, executionEnabled: executionResult.executionEnabled ?? true } : current)
+        setPendingOperation(current => current ? { ...current, ...executionResult, operationId: result.operationId, executionEnabled: executionResult.executionEnabled ?? true } : current)
         setNotice(executionResult.solidified
           ? 'The approved Owner operation was signed by the Render Owner signer, broadcast once and verified in solidified Mainnet.'
           : 'The Render Owner signer processed the operation. Reconcile the original transaction ID; automatic re-signing and rebroadcast are disabled.')
@@ -594,7 +594,7 @@ export default function TRXMainnetPanel({ wallet, onConnect, activePage = 'home'
           method: 'POST', csrf: true,
           body: { intentSha256: operation.intentSha256, confirmationPhrase: operation.confirmationPhrase, contractAddress: operation.contractAddress },
         })
-        operation = executed.operation || operation
+        operation = { ...operation, ...executed }
         setPendingOperation(current => current ? { ...current, ...operation, executionEnabled: executed.executionEnabled ?? true } : current)
         setNotice(executed.solidified
           ? 'The saved Owner operation was signed by the Render Owner signer, broadcast once and verified in solidified Mainnet.'
