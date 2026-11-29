@@ -29,7 +29,7 @@ test('one application session is restored and shared with the Sponsor workspace'
 test('Owner operations use the Render backend signer and have no separate confirmation control', async () => {
   const panel = await read('TRXMainnetPanel.jsx')
   assert.match(panel, /automaticExecutionEnabled/)
-  assert.match(panel, /autoExecute: true/)
+  assert.match(panel, /automaticExecutionEnabled/)
   assert.match(panel, /autoExecute: true/)
   assert.doesNotMatch(panel, /\.trx\.sign\(|runLocalSignerAcceptance|Confirm exact operation &amp; submit/)
 })
