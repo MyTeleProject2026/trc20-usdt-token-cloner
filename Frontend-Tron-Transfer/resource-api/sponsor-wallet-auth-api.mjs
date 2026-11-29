@@ -241,39 +241,39 @@ export function createSponsorWalletAuthApi({ env = process.env, database, send, 
           send(res, 200, { success: true, loggedOut: false, applicationSessionRetained: true }, origin); return true
         }
         if (url.pathname === '/api/wallet-auth/sponsor/sessions' && req.method === 'GET') {
-          const session = await authenticate(req, db)
-          if (!session) { send(res, 401, { success: false, error: 'SESSION_REQUIRED' }, origin); return true }
+          const session = await this.authenticateRequest(req)
+          if (!session) { send(res, 401, { success: false, error: 'APPLICATION_SESSION_REQUIRED' }, origin); return true }
           const result = await db.query(`
             SELECT session_id,created_at,last_seen_at,expires_at,
               (session_id=$1) AS current
             FROM public.tron_transfer_wallet_sessions
-            WHERE wallet_role='sponsor' AND revoked_at IS NULL AND expires_at>now()
+            WHERE wallet_role='owner' AND revoked_at IS NULL AND expires_at>now()
             ORDER BY last_seen_at DESC LIMIT 50
           `, [session.sessionId])
           send(res, 200, { success: true, sessions: result.rows || [] }, origin); return true
         }
         const revokeSessionMatch = url.pathname.match(/^\/api\/wallet-auth\/sponsor\/sessions\/([0-9]+)\/revoke$/)
         if (revokeSessionMatch && req.method === 'POST') {
-          const session = await authenticate(req, db, true)
-          if (!session) { send(res, 401, { success: false, error: 'SESSION_REQUIRED' }, origin); return true }
+          const session = await this.authenticateRequest(req, { requireCsrf: true })
+          if (!session) { send(res, 401, { success: false, error: 'APPLICATION_SESSION_REQUIRED' }, origin); return true }
           const targetId = Number(revokeSessionMatch[1])
           if (!Number.isSafeInteger(targetId) || targetId <= 0 || targetId === Number(session.sessionId)) {
             send(res, 400, { success: false, error: 'CANNOT_REVOKE_CURRENT_SESSION' }, origin); return true
           }
           const revoked = await db.query(`
             UPDATE public.tron_transfer_wallet_sessions SET revoked_at=now()
-            WHERE session_id=$1 AND wallet_role='sponsor' AND revoked_at IS NULL
+            WHERE session_id=$1 AND wallet_role='owner' AND revoked_at IS NULL
             RETURNING session_id
           `, [targetId])
           if (revoked.rowCount) await audit(db, 'session_revoked', 'success', { scope: 'single-session' })
           send(res, 200, { success: true, revoked: Boolean(revoked.rowCount) }, origin); return true
         }
         if (url.pathname === '/api/wallet-auth/sponsor/sessions/revoke-others' && req.method === 'POST') {
-          const session = await authenticate(req, db, true)
-          if (!session) { send(res, 401, { success: false, error: 'SESSION_REQUIRED' }, origin); return true }
+          const session = await this.authenticateRequest(req, { requireCsrf: true })
+          if (!session) { send(res, 401, { success: false, error: 'APPLICATION_SESSION_REQUIRED' }, origin); return true }
           const revoked = await db.query(`
             UPDATE public.tron_transfer_wallet_sessions SET revoked_at=now()
-            WHERE wallet_role='sponsor' AND session_id<>$1 AND revoked_at IS NULL
+            WHERE wallet_role='owner' AND session_id<>$1 AND revoked_at IS NULL
             RETURNING session_id
           `, [session.sessionId])
           for (const _row of (revoked.rows || [])) await audit(db, 'session_revoked', 'success', { scope: 'other-session' })
