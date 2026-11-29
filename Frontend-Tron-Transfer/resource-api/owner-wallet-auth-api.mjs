@@ -52,6 +52,8 @@ function clearSessionCookies(res) {
   res.setHeader('set-cookie', [
     COOKIE + '=; Path=/; HttpOnly; Secure; SameSite=None; Max-Age=0',
     CSRF_COOKIE + '=; Path=/; Secure; SameSite=None; Max-Age=0',
+    'tron_owner_session=; Path=/; HttpOnly; Secure; SameSite=None; Max-Age=0',
+    'tron_owner_csrf=; Path=/; Secure; SameSite=None; Max-Age=0',
     'tron_sponsor_session=; Path=/; HttpOnly; Secure; SameSite=None; Max-Age=0',
     'tron_sponsor_csrf=; Path=/; Secure; SameSite=None; Max-Age=0',
   ])
@@ -377,7 +379,6 @@ export function createOwnerWalletAuthApi({ env = process.env, database, send, al
               RETURNING wallet_address
             `, [verifier.passwordHash, verifier.passwordSalt, JSON.stringify(verifier.passwordParams)])
             if (!accountUpdate.rowCount) throw Object.assign(new Error('OWNER_ACCOUNT_NOT_AVAILABLE'), { status: 503 })
-            await client.query("UPDATE public.tron_transfer_wallet_accounts SET password_hash=$1,password_salt=$2,password_algorithm='scrypt',password_params=$3::jsonb,failed_attempts=0,locked_until=NULL,password_changed_at=now(),updated_at=now() WHERE wallet_role='sponsor' AND enabled=true", [verifier.passwordHash, verifier.passwordSalt, JSON.stringify(verifier.passwordParams)])
             await client.query("UPDATE public.tron_transfer_wallet_sessions SET revoked_at=now() WHERE wallet_role IN ('owner','sponsor') AND revoked_at IS NULL")
             await audit(client, 'password_changed', 'success', { source: 'one-time-recovery-token' })
             await client.query('COMMIT')
