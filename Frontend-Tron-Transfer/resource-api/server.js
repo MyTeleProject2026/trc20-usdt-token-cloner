@@ -12,7 +12,6 @@ import { createPendingOwnerAcceptanceApi } from './pending-owner-acceptance-api.
 import { createSponsorWalletAuthApi } from './sponsor-wallet-auth-api.mjs'
 import { createWalletSignerAcceptanceApi } from './wallet-signer-acceptance-api.mjs'
 import { resolveTronScanApiKey } from './tronscan-config.mjs'
-import { createKmsTronSigner } from './kms-tron-signer.mjs'
 import { createRenderTronSigner } from './render-tron-signer.mjs'
 import { TronWeb } from 'tronweb'
 
@@ -319,16 +318,14 @@ export function send(res, status, payload, origin) {
   return true
 }
 
-export function createServer({ env = process.env, allowedAddress = env.TRON_OWNER_ADDRESS || env.TRON_OWNER_WALLET_ADDRESS || '', fetchImpl = fetch, sponsorEngine, sponsorDatabase, kmsSigner: injectedKmsSigner = null } = {}) {
+export function createServer({ env = process.env, allowedAddress = env.TRON_OWNER_ADDRESS || env.TRON_OWNER_WALLET_ADDRESS || '', fetchImpl = fetch, sponsorEngine, sponsorDatabase, kmsSigner: injectedManagedSigner = null } = {}) {
   const runtimeObservatory = createRuntimeObservatory()
-  // Exactly one managed server-side signer may be selected. Render secrets are
-  // resolved only inside this process; no private key is accepted over HTTP,
-  // persisted to Neon, or emitted in API responses/logs.
+  // Render environment secrets are the only supported server-side signing
+  // custody mode. Owner and Sponsor keys are independently validated by the
+  // Render signer and never enter HTTP requests, Neon, or browser memory.
   let managedSignerPromise = null
   const renderSigningRequested = env.TRON_RENDER_SIGNING_ENABLED === 'true'
-  const kmsSigningRequested = env.TRON_KMS_SIGNING_ENABLED === 'true'
-  const managedSignerModeConflict = renderSigningRequested && kmsSigningRequested
-  const kmsSigner = injectedKmsSigner || (managedSignerModeConflict ? null : renderSigningRequested ? {
+  const managedSigner = injectedManagedSigner || (renderSigningRequested ? {
     signPreparedTransaction: async args => {
       managedSignerPromise ||= createRenderTronSigner({ env, tronWeb: new TronWeb({ fullHost: MAINNET_RPC }) })
       return (await managedSignerPromise).signPreparedTransaction(args)
@@ -337,14 +334,9 @@ export function createServer({ env = process.env, allowedAddress = env.TRON_OWNE
       managedSignerPromise ||= createRenderTronSigner({ env, tronWeb: new TronWeb({ fullHost: MAINNET_RPC }) })
       return (await managedSignerPromise).verifyWalletIdentity(role)
     },
-  } : kmsSigningRequested ? {
-    signPreparedTransaction: async args => {
-      managedSignerPromise ||= createKmsTronSigner({ env, tronWeb: new TronWeb({ fullHost: MAINNET_RPC }) })
-      return (await managedSignerPromise).signPreparedTransaction(args)
-    },
-    verifyWalletIdentity: async role => {
-      managedSignerPromise ||= createKmsTronSigner({ env, tronWeb: new TronWeb({ fullHost: MAINNET_RPC }) })
-      return (await managedSignerPromise).verifyWalletIdentity(role)
+    verifySigningCapability: async role => {
+      managedSignerPromise ||= createRenderTronSigner({ env, tronWeb: new TronWeb({ fullHost: MAINNET_RPC }) })
+      return (await managedSignerPromise).verifySigningCapability(role)
     },
   } : null)
   const ownerWalletAuthApi = createOwnerWalletAuthApi({ env, send })
