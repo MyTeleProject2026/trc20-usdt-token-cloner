@@ -723,161 +723,105 @@ export default function SponsorWalletManager({ activePage = 'sponsor', onNavigat
   function logoutWallet() { lockWallet() }
 
   async function submitResourceTransaction(action, options = {}) {
-    if (!wallet || !tronWeb || busy) return
-    if (sponsorApiStatus?.transactionExecutionAvailable !== true) { notify('error', 'Sponsor execution is not ready', 'Sponsor execution requires the released ledger control, approved database identity, verified durability, configured Render Sponsor signer and explicit Mainnet release configuration. No transaction was sent.'); return }
+    if (!wallet || !tronWeb || busy) return false
+    if (sponsorApiStatus?.automaticExecutionAvailable !== true) {
+      notify('error', 'Automatic Sponsor execution is disabled', 'The shared application session is active, but automatic Mainnet execution remains blocked until the Render execution flag and all independent safety gates are enabled. No transaction was sent.')
+      return false
+    }
     const selectedAmount = options.amount || (action === 'withdraw' ? formatSunAsTrx(snapshot?.withdrawableSun || '0') : amount)
     const selectedResource = options.resource || resourceType
     const recipientAddress = action === 'transfer' ? String(options.recipientAddress || transferRecipient).trim() : ownerAddress
-    if (action === 'transfer' && (!tronWeb.isAddress(recipientAddress) || recipientAddress === wallet.address)) { notify('error', 'Invalid TRX recipient', 'Enter a different valid TRON Mainnet address.'); return }
+    if (action === 'transfer' && (!tronWeb.isAddress(recipientAddress) || recipientAddress === wallet.address)) {
+      notify('error', 'Invalid TRX recipient', 'Enter a different valid TRON Mainnet address.')
+      return false
+    }
     let amountSun
-    try { amountSun = parseTrx(selectedAmount) } catch (error) { notify('error', 'Invalid resource amount', error.message); return false }
-    if (['stake', 'delegate', 'undelegate', 'unstake'].includes(action) && amountSun < SUN) { notify('error', 'Minimum resource amount', 'Use at least 1 TRX for staking or resource delegation.'); return }
+    try { amountSun = parseTrx(selectedAmount) }
+    catch (error) { notify('error', 'Invalid resource amount', error.message); return false }
+    if (['stake', 'delegate', 'undelegate', 'unstake'].includes(action) && amountSun < SUN) {
+      notify('error', 'Minimum resource amount', 'Use at least 1 TRX for staking or resource delegation.')
+      return false
+    }
     const available = BigInt(snapshot?.trxSun || '0')
     let protectedReserveSun
     try { protectedReserveSun = BigInt(parseTrx(String(sponsorApiStatus?.feePolicy?.protectedReserveTrx || '2'))) }
-    catch { notify('error', 'Invalid Sponsor reserve policy', 'The Resource API returned an invalid protected TRX reserve. No transaction was sent.'); return }
+    catch { notify('error', 'Invalid Sponsor reserve policy', 'The Resource API returned an invalid protected TRX reserve.'); return false }
     const requiredLiquidSun = (['stake', 'topup', 'transfer'].includes(action) ? BigInt(amountSun) : 0n) + protectedReserveSun
     if (available < requiredLiquidSun) {
-      notify('error', 'Insufficient protected TRX reserve', 'The Sponsor Wallet must retain the configured liquid reserve in addition to the requested stake or delegation fee.'); return
+      notify('error', 'Insufficient protected TRX reserve', 'The Sponsor Wallet must retain the configured liquid reserve in addition to the requested stake or delegation fee.')
+      return false
     }
     if (action === 'delegate') {
       const maxDelegatable = BigInt(selectedResource === 'ENERGY' ? snapshot?.maxEnergyDelegatableSun || '0' : snapshot?.maxBandwidthDelegatableSun || '0')
-      if (BigInt(amountSun) > maxDelegatable) { notify('error', 'Insufficient delegatable stake', 'The requested resource amount exceeds the Sponsor Wallet\'s confirmed Stake 2.0 delegation ceiling.'); return }
+      if (BigInt(amountSun) > maxDelegatable) {
+        notify('error', 'Insufficient delegatable stake', 'The requested resource amount exceeds the Sponsor Wallet\'s confirmed Stake 2.0 delegation ceiling.')
+        return false
+      }
     }
     const verb = ({ stake: 'stake', topup: 'top up', transfer: 'send TRX', delegate: 'delegate', undelegate: 'reclaim delegation', unstake: 'initiate unstaking', withdraw: 'withdraw matured TRX' })[action] || action
     const target = action === 'transfer' ? recipientAddress : ['stake', 'unstake', 'withdraw'].includes(action) ? wallet.address : ownerAddress
-    const prompt = action === 'stake'
-      ? `Stake ${selectedAmount} TRX for ${selectedResource} in Sponsor Wallet ${wallet.address}?`
-      : action === 'topup'
-        ? `Send ${selectedAmount} TRX from Sponsor Wallet ${wallet.address} to the existing Owner Wallet ${ownerAddress}? This is a real Mainnet TRX transfer.`
-        : action === 'transfer'
-          ? `Send ${selectedAmount} TRX from Sponsor Wallet ${wallet.address} to ${recipientAddress}? This is an arbitrary-recipient native TRX Mainnet transfer.`
-        : action === 'delegate'
-          ? `Delegate ${selectedAmount} TRX-equivalent of ${selectedResource} from Sponsor Wallet ${wallet.address} to Owner Wallet ${ownerAddress}?`
-          : action === 'undelegate'
-            ? `Reclaim ${selectedAmount} TRX-equivalent of ${selectedResource} delegation from Owner Wallet ${ownerAddress} to Sponsor Wallet ${wallet.address}?`
-            : action === 'unstake'
-              ? `Initiate Stake 2.0 unfreezing of ${selectedAmount} TRX for ${selectedResource} in Sponsor Wallet ${wallet.address}? The TRX will remain locked for the current Mainnet unfreeze delay (normally 14 days) before it can be withdrawn.`
-              : `Withdraw all currently matured Stake 2.0 TRX (${selectedAmount}) to Sponsor Wallet ${wallet.address}?`
-    const acceptedForPreparation = await requestSponsorConfirmation({
-      title: 'Review Sponsor Mainnet operation',
-      confirmLabel: 'Continue to prepare unsigned intent',
-      message: `${prompt}
-
-This request is sent to the authenticated TRON Transfer Resource API. The Resource API prepares the exact unsigned Mainnet transaction. The imported Sponsor vault must sign it locally; the API must verify the Sponsor signer and permission, persist the signed payload before a single broadcast, and reconcile a solidified receipt. Mainnet execution is gated by the current production ledger, durability, resource and write-control checks. The API will reject this request unless every required gate is currently satisfied.`,
-    })
-    if (!acceptedForPreparation) return
     setBusy(true)
     try {
       const idempotencyKey = createIdempotencyKey()
       const intent = await sponsorApiRequest('/api/sponsor/intent', {
         method: 'POST', csrfToken: authCsrfToken,
-        body: { operation: action, resource: ['topup', 'withdraw', 'transfer'].includes(action) ? 'TRX' : selectedResource, amountSun: String(amountSun), idempotencyKey, ...(action === 'transfer' ? { recipientAddress } : {}) },
+        body: {
+          operation: action,
+          resource: ['topup', 'withdraw', 'transfer'].includes(action) ? 'TRX' : selectedResource,
+          amountSun: String(amountSun), idempotencyKey,
+          ...(action === 'transfer' ? { recipientAddress } : {}),
+        },
       })
-      if (typeof intent.message !== 'string' || typeof intent.intentId !== 'string') throw new Error('Sponsor API returned an invalid transaction intent.')
-      const acceptedIntent = await requestSponsorConfirmation({
-        title: 'Confirm exact Sponsor operation',
-        confirmLabel: 'Prepare exact unsigned transaction',
-        message: 'Confirm this exact Sponsor operation?\\n\\n' + intent.message + '\\n\\nThe Resource API will prepare and persist one unsigned transaction. The imported Sponsor Wallet will sign locally; the API will verify the signer and persist the transaction ID before broadcasting.',
-      })
-      if (!acceptedIntent) return
+      if (typeof intent.message !== 'string' || typeof intent.intentId !== 'string') {
+        throw new Error('Sponsor API returned an invalid transaction intent.')
+      }
       const prepared = await sponsorApiRequest('/api/sponsor/operations/prepare', {
         method: 'POST', csrfToken: authCsrfToken,
-        body: { intentId: intent.intentId, confirmPhrase: intent.confirmationPhrase },
+        body: { intentId: intent.intentId, autoExecute: true },
       })
       const unsignedTransaction = prepared?.unsignedTransaction
       const feePolicy = prepared?.feePolicy
       const requiredBandwidthFeeSun = String(feePolicy?.requiredBandwidthFeeSun ?? '')
       const feeReserveSun = String(feePolicy?.reserveSun ?? '')
       if (!/^(?:0|[1-9][0-9]*)$/.test(requiredBandwidthFeeSun) || !/^[1-9][0-9]*$/.test(feeReserveSun)) {
-        throw new Error('Sponsor API did not return a valid live Bandwidth fee estimate and protected reserve. No signature was requested.')
+        throw new Error('Sponsor API did not return a valid live Bandwidth fee estimate and protected reserve.')
       }
       if (!unsignedTransaction?.txID || !/^[0-9a-f]{64}$/i.test(unsignedTransaction.txID)
         || typeof unsignedTransaction.raw_data_hex !== 'string'
         || prepared.sponsorAddress !== wallet.address || prepared.ownerAddress !== recipientAddress
-        || prepared.operation !== action || prepared.resource !== (['topup', 'withdraw', 'transfer'].includes(action) ? 'TRX' : selectedResource)
+        || prepared.operation !== action
+        || prepared.resource !== (['topup', 'withdraw', 'transfer'].includes(action) ? 'TRX' : selectedResource)
         || prepared.amountSun !== String(amountSun)
         || !Array.isArray(unsignedTransaction.raw_data?.contract) || unsignedTransaction.raw_data.contract.length !== 1) {
-        throw new Error('Sponsor API returned an invalid or mismatched unsigned Mainnet transaction. No signature was requested.')
+        throw new Error('Sponsor API returned an invalid or mismatched unsigned Mainnet transaction.')
+      }
+      const expiration = Number(unsignedTransaction.raw_data?.expiration || 0)
+      if (!Number.isSafeInteger(expiration) || expiration <= Date.now() + 5_000) {
+        throw new Error('Prepared Sponsor transaction is too close to expiration. Refresh resources and prepare a new operation.')
       }
       setLastOperationReference(idempotencyKey)
       const preparedActivity = {
         transactionId: '', preparedTransactionId: unsignedTransaction.txID, operationReference: idempotencyKey,
         sponsorAddress: wallet.address, receiverAddress: target, action,
         resourceType: ['topup', 'withdraw', 'transfer'].includes(action) ? 'TRX' : selectedResource,
-        stakeEquivalentSun: String(amountSun), status: 'prepared-awaiting-local-signature',
+        stakeEquivalentSun: String(amountSun), status: 'prepared-awaiting-server-signature',
         createdAt: new Date().toISOString(),
       }
       recordActivity(preparedActivity)
-      const expiration = Number(unsignedTransaction.raw_data?.expiration || 0)
-      if (!Number.isSafeInteger(expiration) || expiration <= Date.now() + 5_000) {
-        throw new Error('Prepared Sponsor transaction is too close to expiration. Refresh resources and prepare a new operation.')
-      }
-      const latestSponsorStatus = await sponsorApiRequest('/api/sponsor/status')
-      setSponsorApiStatus(latestSponsorStatus)
-      const serverKmsSigning = latestSponsorStatus?.signingMode === 'kms-server' && latestSponsorStatus?.kmsSigningReady === true
-      if (latestSponsorStatus?.signingMode === 'kms-unavailable' || (latestSponsorStatus?.kmsSigningEnabled === true && !serverKmsSigning)) {
-        throw new Error('Server-side KMS signing is enabled but its separate Owner/Sponsor key configuration is not ready. No signature or broadcast was attempted.')
-      }
-      const approvedLocalSigning = await requestSponsorConfirmation({
-        title: 'Review exact unsigned Mainnet transaction',
-        confirmLabel: serverKmsSigning ? 'Approve server-side Sponsor KMS signing' : 'Approve local Sponsor signing',
-        message: 'Review the exact unsigned Mainnet transaction before ' + (serverKmsSigning ? 'server-side KMS signing' : 'local signing') + '.\\n\\nOperation: ' + action
-          + '\\nSponsor: ' + wallet.address + '\\nRecipient: ' + recipientAddress + '\\nTransaction ID: ' + unsignedTransaction.txID
-          + '\\nEstimated Bandwidth fee: ' + formatSunAsTrx(requiredBandwidthFeeSun) + ' TRX'
-          + '\\nProtected liquid reserve: ' + formatSunAsTrx(feeReserveSun) + ' TRX'
-          + '\\nExpires: ' + new Date(expiration).toLocaleString()
-          + '\\n\\nThe fee estimate uses the current Mainnet Bandwidth price and transaction size. The API rechecks live balance, reserve and fee before its single broadcast attempt. ' + (serverKmsSigning ? 'The Resource API uses the separately provisioned Sponsor KMS key and verifies its public-key address before signing.' : 'Only the imported local Sponsor Wallet signs this transaction.'),
-      })
-      if (!approvedLocalSigning) {
-        try {
-          await sponsorApiRequest('/api/sponsor/operations/cancel', {
-            method: 'POST', csrfToken: authCsrfToken, body: { operationReference: idempotencyKey },
-          })
-          recordActivity({ ...preparedActivity, status: 'cancelled-before-signing' })
-          setLastOperationReference('')
-        } catch {
-          notify('warning', 'Unsigned Sponsor reservation remains open', 'The cancellation request could not reach the Resource API. Reconcile this operation after reconnecting; it will expire automatically.')
-        }
-        throw new Error('Sponsor signing cancelled. No signature or broadcast was attempted.')
-      }
-      let signedTransaction = null
-      if (!serverKmsSigning) {
-        try {
-          signedTransaction = await signSponsorTransaction(wallet, unsignedTransaction)
-          if (!signedTransaction || signedTransaction.txID !== unsignedTransaction.txID
-            || signedTransaction.raw_data_hex !== unsignedTransaction.raw_data_hex
-            || JSON.stringify(signedTransaction.raw_data) !== JSON.stringify(unsignedTransaction.raw_data)
-            || !Array.isArray(signedTransaction.signature) || signedTransaction.signature.length !== 1
-            || !/^[0-9a-f]{130}$/i.test(signedTransaction.signature[0])) {
-            throw new Error('Local Sponsor signer changed the prepared transaction or returned an invalid signature. Nothing was submitted.')
-          }
-        } catch (error) {
-          try {
-            await sponsorApiRequest('/api/sponsor/operations/cancel', {
-              method: 'POST', csrfToken: authCsrfToken, body: { operationReference: idempotencyKey },
-            })
-            recordActivity({ ...preparedActivity, status: 'cancelled-before-signing' })
-            setLastOperationReference('')
-          } catch {
-            notify('warning', 'Unsigned Sponsor reservation remains open', 'The cancellation request could not reach the Resource API. Reconcile this operation after reconnecting; it will expire automatically.')
-          }
-          throw error
-        }
-      }
       const result = await sponsorApiRequest('/api/sponsor/operations/submit', {
         method: 'POST', csrfToken: authCsrfToken,
-        body: { operationReference: idempotencyKey, ...(signedTransaction ? { signedTransaction } : {}) },
+        body: { operationReference: idempotencyKey, autoExecute: true },
       })
       const transactionId = typeof result.transactionId === 'string' ? result.transactionId : ''
       if (transactionId) {
         setLastTx(transactionId)
-        recordSecurityEvent(wallet.address, 'Sponsor transaction submitted by Resource API', action + ' ' + (['topup', 'withdraw'].includes(action) ? 'TRX' : selectedResource) + ' · ' + transactionId)
+        recordSecurityEvent(wallet.address, 'Sponsor transaction signed and submitted by Render backend', action + ' ' + (['topup', 'withdraw', 'transfer'].includes(action) ? 'TRX' : selectedResource) + ' · ' + transactionId)
         const operationReference = result.operationReference || idempotencyKey
         setLastOperationReference(result.solidified || result.operationStatus === 'failed' ? '' : operationReference)
         const event = {
           transactionId, operationReference, sponsorAddress: wallet.address, receiverAddress: target, action,
-          resourceType: ['topup', 'withdraw', 'transfer'].includes(action) ? 'TRX' : selectedResource, stakeEquivalentSun: String(amountSun),
+          resourceType: ['topup', 'withdraw', 'transfer'].includes(action) ? 'TRX' : selectedResource,
+          stakeEquivalentSun: String(amountSun),
           status: result.solidified ? (action === 'delegate' ? 'solidified-mainnet-verified' : 'solidified-mainnet-confirmed') : result.broadcast ? 'broadcast-pending-verification' : 'signed-not-broadcast',
           blockNumber: result.confirmationBlock || null, createdAt: new Date().toISOString(),
         }
@@ -889,14 +833,15 @@ This request is sent to the authenticated TRON Transfer Resource API. The Resour
         setLastOperationReference('')
       }
       if (result.success && result.solidified) {
-        notify('success', `${verb[0].toUpperCase() + verb.slice(1)} confirmed on Mainnet`, `Solidified transaction: ${transactionId}`)
+        notify('success', verb[0].toUpperCase() + verb.slice(1) + ' confirmed on Mainnet', 'Solidified transaction: ' + transactionId)
       } else if (result.broadcast || result.operationStatus === 'broadcast-unknown') {
         if (action === 'delegate') setLastDelegation({
-          transactionId, operationReference: result.operationReference || idempotencyKey, sponsorAddress: wallet.address, receiverAddress: ownerAddress,
-          action, resourceType: selectedResource, stakeEquivalentSun: String(amountSun),
+          transactionId, operationReference: result.operationReference || idempotencyKey,
+          sponsorAddress: wallet.address, receiverAddress: ownerAddress, action,
+          resourceType: selectedResource, stakeEquivalentSun: String(amountSun),
           status: 'broadcast-pending-verification', createdAt: new Date().toISOString(),
         })
-        notify('info', 'Sponsor transaction awaiting solidification', `Transaction ID: ${transactionId || 'pending reconciliation'}. Do not submit it again; reconcile the existing operation.`)
+        notify('info', 'Sponsor transaction awaiting solidification', 'Transaction ID: ' + (transactionId || 'pending reconciliation') + '. Do not submit it again; reconcile the existing operation.')
       } else {
         throw new Error(result.resultCode || result.error || 'Sponsor transaction was not broadcast.')
       }
@@ -905,9 +850,7 @@ This request is sent to the authenticated TRON Transfer Resource API. The Resour
     } catch (error) {
       notify('error', 'Sponsor Resource API operation failed', error instanceof Error ? error.message : 'The Sponsor transaction was not completed.')
       return false
-    } finally {
-      setBusy(false)
-    }
+    } finally { setBusy(false) }
   }
 
   async function runResourceAutomation(resource) {
@@ -919,7 +862,7 @@ This request is sent to the authenticated TRON Transfer Resource API. The Resour
       notify('info', 'Resource snapshot refreshed', 'Review the new live snapshot, then run the provisioning check again. No transaction was sent.')
       return
     }
-    if (sponsorApiStatus?.transactionExecutionAvailable !== true) {
+    if (sponsorApiStatus?.automaticExecutionAvailable !== true) {
       notify('error', 'Sponsor execution is not ready', 'Sponsor execution requires the released ledger control, approved database identity, verified durability, enrolled local signer and explicit Mainnet release configuration. No transaction was sent.')
       return
     }
@@ -955,7 +898,6 @@ This request is sent to the authenticated TRON Transfer Resource API. The Resour
       const explanation = plan.action === 'stake'
         ? 'This is the incremental Stake 2.0 amount after accounting for current Sponsor delegation capacity. After solidification, refresh live resources and run the check again before delegating.'
         : 'Existing confirmed Sponsor stake can cover the estimated resource deficit. This will delegate the calculated amount to the Owner Wallet.'
-      if (!window.confirm('Provision Owner ' + resource + ' target?\n\nNext action: ' + plan.action.toUpperCase() + ' ' + amountTrx + ' TRX-equivalent.\nEstimated resource deficit: ' + Number(plan.deficit).toLocaleString() + '.\n\n' + explanation + '\n\nThis still requires the separate exact-intent Sponsor signature and confirmation.')) return
       const confirmed = await submitResourceTransaction(plan.action, { amount: amountTrx, resource })
       if (confirmed && plan.action === 'stake') {
         notify('info', 'Stake confirmed — delegation is next', 'The stake transaction is solidified. Run the provisioning check again after the refreshed Mainnet resource snapshot; the app will not assume the new capacity before verifying it.')
