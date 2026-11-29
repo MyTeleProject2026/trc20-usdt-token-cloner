@@ -33,6 +33,12 @@ function sponsorClientIp(req) {
   return req.socket?.remoteAddress || 'unknown'
 }
 
+function sponsorLedgerDurabilityVerified(env) {
+  return env.SPONSOR_LEDGER_DURABLE === 'true'
+    && env.SPONSOR_LEDGER_BACKUP_VERIFIED === 'true'
+    && env.SPONSOR_LEDGER_RESTORE_TESTED === 'true'
+}
+
 function validAddress(value) {
   if (typeof value !== 'string' || !/^T[1-9A-HJ-NP-Za-km-z]{33}$/.test(value)) return false
   let decoded = 0n
