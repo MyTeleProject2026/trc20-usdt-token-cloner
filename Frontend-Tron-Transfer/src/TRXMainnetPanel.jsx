@@ -73,8 +73,6 @@ export default function TRXMainnetPanel({ wallet, onConnect, activePage = 'home'
   const [deploymentResourcePreflight, setDeploymentResourcePreflight] = useState(null)
   const autoReadinessCheckKeyRef = useRef('')
   const [deploymentOperation, setDeploymentOperation] = useState(null)
-  const [deploymentConfirmationPhrase, setDeploymentConfirmationPhrase] = useState('')
-  const [broadcastConfirmationPhrase, setBroadcastConfirmationPhrase] = useState('')
   const [deploymentExecutionEnabled, setDeploymentExecutionEnabled] = useState(false)
   const [recentOperations, setRecentOperations] = useState([])
   const [sponsorAudit, setSponsorAudit] = useState(null)
@@ -153,7 +151,6 @@ export default function TRXMainnetPanel({ wallet, onConnect, activePage = 'home'
     setDeploymentReadiness(null)
     autoReadinessCheckKeyRef.current = ''
     setDeploymentOperation(null)
-    setDeploymentConfirmationPhrase('')
     setDeploymentExecutionEnabled(false)
   }, [walletReady])
   const feeCapSun = useMemo(() => {
@@ -295,44 +292,51 @@ export default function TRXMainnetPanel({ wallet, onConnect, activePage = 'home'
     })()
   }, [walletReady, activePage, connectedAddress, feeCapSun, tokenAddress, wallet?.authClient])
 
-  const deployToken = () => run('Preparing exact artifact-pinned TRӾ deployment transaction', async () => {
+  const deployToken = () => run('Preparing and executing artifact-pinned TRӾ Mainnet deployment', async () => {
     if (!walletReady || !deploymentReady || typeof wallet?.authClient?.apiRequest !== 'function') throw new Error('Run a successful, unexpired backend deployment readiness check first.')
-    const result = await wallet.authClient.apiRequest('/api/owner/deployment/prepare', { method: 'POST', csrf: true, body: { confirmationPhrase: 'PREPARE TRӾ MAINNET DEPLOYMENT', idempotencyKey: makeIdempotencyKey(), feeLimitSun: String(feeCapSun) } })
-    const deployment = result.deployment || {}
-    setDeploymentOperation({ operationId: result.operationId || deployment.operation_id, intentSha256: result.intentSha256 || deployment.intent_sha256, unsignedTransaction: result.unsignedTransaction || deployment.unsignedTransaction || null, state: deployment.state || 'prepared', transactionId: deployment.transaction_id || deployment.transactionId, contractAddress: deployment.contract_address || deployment.contractAddress || '', confirmationPhrase: result.confirmationPhrase || 'CONFIRM TRӾ MAINNET DEPLOYMENT', executionEnabled: deploymentExecutionEnabled })
-    setDeploymentConfirmationPhrase('')
-    setBroadcastConfirmationPhrase('')
-    setNotice('The exact unsigned CreateSmartContract transaction and artifact fingerprints are persisted. No signature or broadcast was requested yet; the separate confirmation will open local Owner vault for Owner approval.')
-    return result
-  })
-
-  const confirmDeployment = () => run('Signing the exact TRӾ deployment with the local Owner vault', async () => {
-    if (!deploymentOperation?.operationId || !deploymentOperation.intentSha256 || !deploymentOperation.unsignedTransaction) throw new Error('Prepare and review the exact unsigned deployment transaction first.')
-    if (!deploymentExecutionEnabled) throw new Error('Deployment execution remains locked until independent database backup/restore and production acceptance gates are verified.')
-    if (deploymentConfirmationPhrase !== deploymentOperation.confirmationPhrase) throw new Error('Type the exact deployment confirmation phrase shown below.')
-    let result
-    try { result = await wallet.authClient.apiRequest('/api/owner/deployment/confirm', { method: 'POST', csrf: true, body: { operationId: deploymentOperation.operationId, intentSha256: deploymentOperation.intentSha256, confirmationPhrase: deploymentOperation.confirmationPhrase } }) }
-    catch (requestError) { const recovered = await wallet.authClient.apiRequest('/api/owner/deployment/' + deploymentOperation.operationId).catch(() => null); if (recovered?.deployment) setDeploymentOperation(current => ({ ...current, ...recovered.deployment, unsignedTransaction: recovered.unsignedTransaction || current?.unsignedTransaction || null, executionEnabled: deploymentExecutionEnabled })); throw requestError }
-    setDeploymentOperation(current => ({ ...current, ...(result.deployment || {}), broadcastApproval: result.broadcastApproval || null, executionEnabled: deploymentExecutionEnabled }))
-    setDeploymentConfirmationPhrase('')
-    setBroadcastConfirmationPhrase(result.broadcastApproval?.confirmationPhrase || '')
-    setNotice(result.message || 'The local Owner signature was verified and durably saved. No Mainnet broadcast was attempted.')
-    return result
-  })
-
-  const broadcastApprovedDeployment = () => run('Submitting explicitly approved TRӾ Mainnet deployment', async () => {
-    const approval = deploymentOperation?.broadcastApproval
-    if (!deploymentOperation?.operationId || !deploymentOperation?.intentSha256 || !approval?.transactionId) throw new Error('A locally signed deployment awaiting explicit broadcast approval is required.')
-    if (!deploymentExecutionEnabled) throw new Error('Mainnet broadcast remains locked by the independent production safety gates.')
-    if (broadcastConfirmationPhrase !== approval.confirmationPhrase) throw new Error('Type the exact transaction-specific broadcast phrase shown below.')
-    const result = await wallet.authClient.apiRequest('/api/owner/deployment/broadcast', { method: 'POST', csrf: true, body: {
-      operationId: deploymentOperation.operationId, intentSha256: deploymentOperation.intentSha256,
-      transactionId: approval.transactionId, confirmationPhrase: broadcastConfirmationPhrase,
-    } })
-    setDeploymentOperation(current => ({ ...current, ...(result.deployment || {}), broadcastApproval: null, executionEnabled: deploymentExecutionEnabled }))
-    setBroadcastConfirmationPhrase('')
-    setNotice(result.message || 'The transaction-specific broadcast approval was processed. Reconcile the original transaction ID; never create a replacement deployment.')
-    return result
+    const prepared = await wallet.authClient.apiRequest('/api/owner/deployment/prepare', {
+      method: 'POST', csrf: true,
+      body: {
+        confirmationPhrase: 'PREPARE TRӾ MAINNET DEPLOYMENT',
+        autoExecute: true,
+        idempotencyKey: makeIdempotencyKey(),
+        feeLimitSun: String(feeCapSun),
+      },
+    })
+    const deployment = prepared.deployment || {}
+    const operationId = prepared.operationId || deployment.operation_id
+    const intentSha256 = prepared.intentSha256 || deployment.intent_sha256
+    const baseOperation = {
+      operationId, intentSha256,
+      unsignedTransaction: prepared.unsignedTransaction || deployment.unsignedTransaction || null,
+      state: deployment.state || 'prepared',
+      transactionId: deployment.transaction_id || deployment.transactionId,
+      contractAddress: deployment.contract_address || deployment.contractAddress || '',
+      executionEnabled: prepared.executionEnabled === true,
+      automaticExecutionEnabled: prepared.automaticExecutionEnabled === true,
+    }
+    setDeploymentOperation(baseOperation)
+    if (!baseOperation.executionEnabled || !baseOperation.automaticExecutionEnabled) {
+      setNotice('Deployment is prepared but automatic managed execution is disabled by the production gates. No signature or Mainnet broadcast was attempted.')
+      return prepared
+    }
+    try {
+      const executed = await wallet.authClient.apiRequest('/api/owner/deployment/confirm', {
+        method: 'POST', csrf: true,
+        body: { operationId, intentSha256, autoExecute: true },
+      })
+      const finalDeployment = executed.deployment || {}
+      setDeploymentOperation(current => ({ ...current, ...finalDeployment, state: finalDeployment.state || 'broadcast' }))
+      setNotice(executed.message || 'The Render Owner signer signed and submitted the artifact-pinned deployment once. Solidified receipt verification is pending.')
+      return executed
+    } catch (executionError) {
+      const recovered = await wallet.authClient.apiRequest('/api/owner/deployment/' + operationId).catch(() => null)
+      if (recovered?.deployment) setDeploymentOperation(current => ({
+        ...current, ...recovered.deployment,
+        unsignedTransaction: recovered.unsignedTransaction || current?.unsignedTransaction || null,
+      }))
+      throw executionError
+    }
   })
 
   const refreshDeploymentStatus = () => run('Reconciling TRӾ deployment against solidified Mainnet', async () => {
