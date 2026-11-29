@@ -118,9 +118,9 @@ export function createSponsorTransactionEngine({
     const policyValid = reserveValid
     return {
       configured: addressesIndependent && policyValid,
-      signerMode: 'client-local-vault',
+      signerMode: 'render-server-managed',
       signerConfigured: false,
-      serverSignerConfigured: false,
+      serverSignerRequired: true,
       ownerAddressValid,
       sponsorAddressValid,
       addressesIndependent,
@@ -129,7 +129,9 @@ export function createSponsorTransactionEngine({
       sponsorAddress: sponsorAddressValid ? sponsorAddress : null,
       databaseRequired: true,
       broadcastAvailable: enabled && addressesIndependent && policyValid,
-      clientSigningAvailable: enabled && addressesIndependent && policyValid,
+      // No browser/local signing is supported. The API injects the isolated Render signer.
+      clientSigningAvailable: false,
+      serverExecutionAvailable: enabled && addressesIndependent && policyValid,
       stakingPolicy: { enabled: stakingEnabled, amountLimitMode: 'live-balance-minus-reserve' },
       ownerTopupPolicy: { enabled: ownerTopupEnabled, amountLimitMode: 'live-balance-minus-reserve' },
       feePolicy: {
@@ -210,11 +212,11 @@ export function createSponsorTransactionEngine({
   }
 
 
-  // Build and preflight the exact unsigned Mainnet transaction. The returned
-  // transaction is persisted by the API before it is shown to the local vault.
+  // Build and preflight the exact unsigned Mainnet transaction. The API persists
+  // it before the isolated Render signer signs the exact prepared payload.
   async function prepare({ operation, resource, amountSun, ownerAddress: recipient } = {}) {
     const state = readiness()
-    if (!state.clientSigningAvailable) return { success: false, status: 'client-local-signer-not-enabled' }
+    if (!state.broadcastAvailable) return { success: false, status: 'sponsor-mainnet-execution-gates-disabled' }
     const validOperation = ['stake', 'delegate', 'undelegate', 'unstake', 'withdraw', 'topup', 'transfer'].includes(operation)
     const validResource = ['topup', 'withdraw', 'transfer'].includes(operation) ? resource === 'TRX' : ['ENERGY', 'BANDWIDTH'].includes(resource)
     const recipientValid = operation === 'transfer' ? ADDRESS.test(recipient || '') && recipient !== env.SPONSOR_MAINNET_ADDRESS : recipient === ownerAddress && ADDRESS.test(recipient || '')
@@ -299,12 +301,12 @@ export function createSponsorTransactionEngine({
     }
   }
 
-  // Verify a client-signed payload against the exact transaction retained by
+  // Verify the Render-signed payload against the exact transaction retained by
   // the API, ask the Mainnet node to validate the recovered signer/permission,
   // persist txID before broadcast, and reconcile only that original txID.
   async function submitSigned({ signedTransaction, preparedTransaction, operation, resource, amountSun, ownerAddress: recipient, onSigned } = {}) {
     const state = readiness()
-    if (!state.clientSigningAvailable) return { success: false, status: 'client-local-signer-not-enabled', signed: false, broadcast: false }
+    if (!state.broadcastAvailable) return { success: false, status: 'sponsor-mainnet-execution-gates-disabled', signed: false, broadcast: false }
     const sponsorAddress = env.SPONSOR_MAINNET_ADDRESS
     let signed = false
     let broadcastAttempted = false
