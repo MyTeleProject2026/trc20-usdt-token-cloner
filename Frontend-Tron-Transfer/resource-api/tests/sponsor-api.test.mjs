@@ -493,14 +493,13 @@ test('managed Owner Admin authorization for Sponsor bootstrap requires the CSRF-
     database,
     databaseUrl,
     expectedDatabaseIdentitySha256,
-    ,
     authenticateOwnerAdminSession: async (req, options) => {
       assert.equal(options.requireCsrf, true)
       const valid = req.headers['x-test-application-session'] === 'application-session-fixture'
         && String(req.headers.cookie || '').includes('tron_app_session=application-session')
         && req.headers['x-csrf-token'] === 'application-csrf-proof'
         && req.headers.origin === 'https://tron-transfer.onrender.com'
-      return valid ? { address: OWNER } : null
+      return valid ? { address: OWNER, sessionId: 9 } : null
     },
   })
   const body = { confirm: 'INITIALIZE_SPONSOR_LEDGER_SCHEMA' }
