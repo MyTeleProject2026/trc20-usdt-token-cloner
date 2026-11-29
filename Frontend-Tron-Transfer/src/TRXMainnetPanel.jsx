@@ -453,21 +453,12 @@ export default function TRXMainnetPanel({ wallet, onConnect, activePage = 'home'
       if (latest?.operation?.state !== 'awaiting-confirmation') throw new Error('The durable Owner operation is no longer awaiting confirmation. Refresh its status before proceeding.')
       const signingMode = latest.signingMode || pendingOperation.signingMode || 'client-local'
       if (signingMode !== 'render-server') throw new Error('Render-managed Owner signing is required. Browser-local signing is disabled.')
-      let signedTransaction
-      if (signingMode !== 'render-server') {
-        const signer = await getOwnerSigner()
-        signedTransaction = await signer.trx.sign(pendingOperation.unsignedTransaction)
-        if (!Array.isArray(signedTransaction?.signature) || signedTransaction.signature.length !== 1
-          || String(signedTransaction.txID || '').toLowerCase() !== String(pendingOperation.unsignedTransaction.txID || '').toLowerCase()
-          || String(signedTransaction.raw_data_hex || '').toLowerCase() !== String(pendingOperation.unsignedTransaction.raw_data_hex || '').toLowerCase()) {
-          throw new Error('The local Owner vault did not return a signature for the exact prepared Owner operation. Nothing was submitted.')
-        }
-      }
+      const signedTransaction = undefined
       setPendingOperation(current => current ? { ...current, signingMode } : current)
       result = await wallet.authClient.apiRequest('/api/owner/operations/' + pendingOperation.operationId + '/confirm', {
         method: 'POST', csrf: true,
         body: {
-          confirmationPhrase,
+          confirmationPhrase: pendingOperation.confirmationPhrase,
           intentSha256: pendingOperation.intentSha256,
           contractAddress: pendingOperation.contractAddress,
           ...(signedTransaction ? { signedTransaction } : {}),
