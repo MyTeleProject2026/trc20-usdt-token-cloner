@@ -26,10 +26,10 @@ function configuredEnv(overrides = {}) {
     ...overrides,
   }
 }
-async function simulateRenderSignerAndSubmit(engine, localWallet, input) {
+async function simulateRenderSignerAndSubmit(engine, renderSignerTestAdapter, input) {
   const prepared = await engine.prepare(input)
   if (!prepared.success) return prepared
-  const signedTransaction = await localWallet.trx.sign(prepared.transaction)
+  const signedTransaction = await renderSignerTestAdapter.trx.sign(prepared.transaction)
   return engine.submitSigned({
     preparedTransaction: prepared.transaction,
     signedTransaction,
