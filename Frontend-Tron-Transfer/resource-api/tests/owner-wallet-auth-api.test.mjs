@@ -155,7 +155,7 @@ test('Owner identity validation rejects malformed or Sponsor-equal configured ad
   assert.equal(same.ready, false)
 })
 
-test('Owner session verifier rejects the other workspace cookie and enforces its own database role', async () => {
+test('Owner session verifier rejects legacy workspace cookies and uses only the application cookie', async () => {
   const queries=[]
   const database={async query(sql){queries.push(sql);return {rows:[]}}}
   const api=createOwnerWalletAuthApi({env:{},database,send(){}})
@@ -166,7 +166,7 @@ test('Owner session verifier rejects the other workspace cookie and enforces its
   assert.equal(ownCookie,null)
   const appCookie=await api.authenticateRequest({headers:{cookie:'tron_app_session='+foreignToken}})
   assert.equal(appCookie,null)
-  assert.equal(queries.length,2)
+  assert.equal(queries.length,1)
   assert.match(queries[0],/wallet_role='owner'/)
 })
 
