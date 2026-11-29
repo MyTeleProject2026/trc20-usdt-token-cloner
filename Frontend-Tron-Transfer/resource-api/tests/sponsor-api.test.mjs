@@ -9,7 +9,7 @@ const OWNER = 'TNj5wv4bC5bYTrYWBLPmcxUPRRdx9GRVwp'
 const SECRET = 'test-session-secret-with-at-least-thirty-two-bytes'
 const SPONSOR_LEDGER_MIGRATION_SHA256 = 'cb2f2a8e1eba285dc196dbc904c68996bdaf64b9c11d80bd56a87a5866d5d32a'
 const SIGNATURE = 'a'.repeat(130)
-const APPLICATION_SESSION_FIXTURE = 'test-admin-token-with-at-least-thirty-two-bytes'
+const APPLICATION_SESSION_FIXTURE = 'application-session-fixture'
 
 function request(method, path, body, token, applicationSessionFixture, client = {}) {
   const stream = Readable.from(body === undefined ? [] : [Buffer.from(JSON.stringify(body))])
@@ -493,7 +493,7 @@ test('managed Owner Admin authorization for Sponsor bootstrap requires the CSRF-
     database,
     databaseUrl,
     expectedDatabaseIdentitySha256,
-    applicationSessionFixture: '',
+    ,
     authenticateOwnerAdminSession: async (req, options) => {
       assert.equal(options.requireCsrf, true)
       const valid = req.headers['x-test-application-session'] === 'application-session-fixture'
@@ -600,7 +600,7 @@ test('Sponsor readiness distinguishes Sponsor execution from Owner-only ledger b
     execute: async () => assert.fail('execution must remain disabled'),
     reconcile: async () => ({ confirmed: false, status: 'not-solidified' }),
   }
-  const { api } = setup({ database, databaseUrl: 'postgres://configured', engine, applicationSessionFixture: 'too-short' })
+  const { api } = setup({ database, databaseUrl: 'postgres://configured', engine,  })
   const result = await call(api, 'GET', '/api/sponsor/status')
   assert.equal(result.status, 200)
   assert.equal(result.payload.ownerAdminSessionRequired, false)
@@ -857,7 +857,7 @@ test('invalid resource combinations cannot create Sponsor intents', async () => 
 
 
 test('Sponsor operation intent uses the shared application session without requiring Owner Admin privileges', async () => {
-  const { api } = setup({ applicationSessionFixture: '', authenticateOwnerAdminSession: null })
+  const { api } = setup({ , authenticateOwnerAdminSession: null })
   const token = await authenticated(api)
   const body = {
     operation: 'topup', resource: 'TRX', amountSun: '1000000',
@@ -898,7 +898,7 @@ test('Sponsor transaction preparation fails closed until ledger durability, back
 })
 
 test('Sponsor transaction readiness does not depend on Owner Admin session availability', async () => {
-  const { api } = setup({ applicationSessionFixture: '', authenticateOwnerAdminSession: null })
+  const { api } = setup({ , authenticateOwnerAdminSession: null })
   const status = await call(api, 'GET', '/api/sponsor/status')
   assert.equal(status.payload.ownerAdminSessionRequired, false)
   assert.equal(status.payload.ownerAdminSessionConfiguredForLedgerBootstrap, false)
