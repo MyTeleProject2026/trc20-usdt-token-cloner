@@ -118,10 +118,8 @@ export function createSponsorWalletAuthApi({ env = process.env, database, send, 
           const input = await body(req)
           const bootstrap = String(env.TRON_SPONSOR_ENROLLMENT_TOKEN || '')
           const presented = String(req.headers['x-sponsor-enrollment-token'] || '')
-          const initialPassword = String(env.TRON_SPONSOR_INITIAL_PASSWORD || '')
-          const initialPasswordValid = initialPassword.length >= 12 && safeEqual(initialPassword, String(input.currentPassword || ''))
           const tokenValid = bootstrap.length >= 32 && safeEqual(bootstrap, presented)
-          if (!initialPasswordValid && !tokenValid) {
+          if (!tokenValid) {
             await audit(db, 'enrollment_rejected', 'denied')
             send(res, 403, { success: false, error: 'SPONSOR_ENROLLMENT_NOT_AUTHORIZED' }, origin); return true
           }
