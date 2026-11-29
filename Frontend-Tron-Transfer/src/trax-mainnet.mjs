@@ -583,7 +583,7 @@ export function formatOwnerWalletError(error, stage = 'TRON operation failed') {
   if (!raw) raw = 'Unknown wallet or provider error'
   if (/Confirmation declined by user|User rejected|code.?4001/i.test(raw)) return stage + ': Owner Wallet transaction was declined in the application. No retry was attempted. Details: ' + raw
   if (/Invalid transaction provided/i.test(raw)) return stage + ': The local Owner signer rejected the unsigned deployment transaction as invalid. Check the transaction payload and TRON Mainnet connection. Details: ' + raw
-  if (/User has not unlocked wallet/i.test(raw)) return stage + ': unlock the Owner Wallet in TRON Transfer before trying again. Details: ' + raw
+  if (/User has not unlocked wallet/i.test(raw)) return stage + ': authenticate the Owner Admin application session before trying again. Details: ' + raw
   return stage + ': ' + raw
 }
 
