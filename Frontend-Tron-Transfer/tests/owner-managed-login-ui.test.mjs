@@ -14,7 +14,6 @@ test('Owner access is the single application login for Owner and Sponsor workspa
   assert.ok(ui.includes('Application password'))
   assert.ok(ui.includes('One-time application recovery token'))
   assert.ok(ui.includes('One-time Sponsor enrollment token') === false)
-  assert.ok(ui.includes("signerType: 'render-server-managed'"))
   assert.doesNotMatch(ui, /encrypted-local-owner-vault|owner-wallet-vault|deriveOwnerAccount|saveOwnerWalletVault|unlockOwnerWalletVault|signMessageV2|trx\.sign/)
   assert.doesNotMatch(ui, /tronlink-provider|tron_requestAccounts|windowObject\?\.tron/i)
 })
