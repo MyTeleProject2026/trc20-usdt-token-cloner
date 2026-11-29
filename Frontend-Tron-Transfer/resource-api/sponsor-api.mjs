@@ -438,14 +438,7 @@ export function createSponsorResourceApi({
     if (typeof managedSigner?.signPreparedTransaction !== 'function') {
       return { enabled: true, ready: false, signingMode: 'render-unavailable' }
     }
-    try {
-      const tronWeb = new TronWeb({ fullHost: 'https://api.trongrid.io' })
-      assertRenderSignerConfiguration({ role: 'owner', env, tronWeb })
-      assertRenderSignerConfiguration({ role: 'sponsor', env, tronWeb })
-      return { enabled: true, ready: true, signingMode: 'render-server' }
-    } catch {
-      return { enabled: true, ready: false, signingMode: 'render-unavailable' }
-    }
+    return { enabled: true, ready: true, signingMode: 'render-server' }
   }
 
   let sponsorStatusCache = { at: 0, value: null }
