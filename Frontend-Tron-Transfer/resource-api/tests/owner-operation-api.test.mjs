@@ -423,9 +423,11 @@ test('Official USDT withdrawal refuses a non-canonical token contract before tra
   assert.equal(replies[0].payload.error, 'OWNER_USDT_CONTRACT_ADDRESS_NOT_OFFICIAL')
 })
 
-test('Owner operation API exposes signing only behind guarded explicit confirmation', async () => {
+test('Owner operation API exposes Render-managed automatic execution only behind guarded Mainnet gates', async () => {
   const source = await readFile(new URL('../owner-operation-api.mjs', import.meta.url), 'utf8')
   assert.match(source, /executionGateEnabled\(env\)/)
+  assert.match(source, /TRON_MANAGED_AUTO_EXECUTION_ENABLED/)
+  assert.match(source, /OWNER_MANAGED_AUTO_EXECUTION_DISABLED/)
   assert.match(source, /OWNER_ZERO_TRX_BURN_PREFLIGHT_BLOCKED/)
   assert.match(source, /TRAX_RUNTIME_BYTECODE_SHA256/)
   assert.match(source, /input\.signedTransaction/)
@@ -551,49 +553,49 @@ test('Owner signed operation is reconciled after Resource API restart without si
   assert.equal(beforeRestart.operation.state, 'confirmed')
 })
 
-test('Owner confirmation accepts full-size local Owner Wallet batch transaction payloads before execution gates', async () => {
-  const fixture = makeExecutionFixture({ env: { OWNER_OPERATION_EXECUTION_ENABLED: 'false' } })
+test('Owner confirmation rejects browser-supplied signatures even when the request payload is large', async () => {
+  const fixture = makeExecutionFixture()
   await fixture.api.handle(request('POST', {
-    confirmationPhrase: 'CONFIRM TRON MAINNET OWNER OPERATION',
-    intentSha256: fixture.intentSha256,
-    contractAddress: contract,
+    autoExecute: true, intentSha256: fixture.intentSha256, contractAddress: contract,
     signedTransaction: { txID: 'b'.repeat(64), raw_data_hex: 'ab'.repeat(32), raw_data: { expiration: Date.now() + 60_000 }, signature: ['a'.repeat(130)] },
     padding: 'x'.repeat(20_000),
   }), response(), new URL('https://api.test/api/owner/operations/a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11/confirm'), 'https://tron-transfer.onrender.com')
-  assert.equal(fixture.replies[0].status, 423)
-  assert.equal(fixture.transitions.length, 0)
-})
-
-test('Owner confirmation refuses to sign or broadcast without the locally signed Owner transaction', async () => {
-  const fixture = makeExecutionFixture()
-  await fixture.api.handle(request('POST', {
-    confirmationPhrase: 'CONFIRM TRON MAINNET OWNER OPERATION',
-    intentSha256: fixture.intentSha256,
-    contractAddress: contract,
-  }), response(), new URL('https://api.test/api/owner/operations/a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11/confirm'), 'https://tron-transfer.onrender.com')
-  assert.equal(fixture.replies[0].status, 409)
-  assert.equal(fixture.replies[0].payload.error, 'OWNER_SIGNED_TRANSACTION_MISMATCH')
-  assert.equal(fixture.counts.signatureCheck, 0)
-  assert.equal(fixture.counts.broadcast, 0)
-})
-
-test('Owner confirmation rejects a mismatched phrase or intent hash before claiming or signing', async () => {
-  const fixture = makeExecutionFixture()
-  await fixture.api.handle(request('POST', {
-    confirmationPhrase: 'WRONG PHRASE', intentSha256: fixture.intentSha256, contractAddress: contract,
-  }), response(), new URL('https://api.test/api/owner/operations/a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11/confirm'), 'https://tron-transfer.onrender.com')
   assert.equal(fixture.replies[0].status, 400)
-  assert.equal(fixture.counts.broadcast, 0)
+  assert.equal(fixture.replies[0].payload.error, 'OWNER_MANAGED_SIGNER_DOES_NOT_ACCEPT_CLIENT_SIGNATURE')
   assert.equal(fixture.transitions.length, 0)
 })
 
-test('Owner confirmation fails closed on a fresh resource shortfall without signing or broadcast', async () => {
-  const fixture = makeExecutionFixture({ preflightFailure: true })
+test('Owner confirmation uses the Render signer without any browser-supplied signature', async () => {
+  const fixture = makeExecutionFixture()
   await fixture.api.handle(request('POST', {
-    confirmationPhrase: 'CONFIRM TRON MAINNET OWNER OPERATION',
-    intentSha256: fixture.intentSha256, contractAddress: contract,
-    signedTransaction: { txID: 'b'.repeat(64), raw_data_hex: 'ab'.repeat(32), raw_data: { expiration: Date.now() + 60_000 }, signature: ['a'.repeat(130)] },
+    autoExecute: true, intentSha256: fixture.intentSha256, contractAddress: contract,
   }), response(), new URL('https://api.test/api/owner/operations/a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11/confirm'), 'https://tron-transfer.onrender.com')
+  assert.equal(fixture.replies[0].status, 200)
+  assert.equal(fixture.counts.signatureCheck, 1)
+  assert.equal(fixture.counts.broadcast, 1)
+})
+
+test('Owner confirmation rejects missing automatic authorization and mismatched intent hashes', async () => {
+  const fixture = makeExecutionFixture()
+  await fixture.api.handle(request('POST', {
+    intentSha256: fixture.intentSha256, contractAddress: contract,
+  }), response(), new URL('https://api.test/api/owner/operations/a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11/confirm'), 'https://tron-transfer.onrender.com')
+  assert.equal(fixture.replies[0].status, 423)
+  assert.equal(fixture.replies[0].payload.error, 'OWNER_MANAGED_AUTO_EXECUTION_DISABLED')
+  assert.equal(fixture.transitions.length, 0)
+
+  const second = makeExecutionFixture()
+  await second.api.handle(request('POST', {
+    autoExecute: true, intentSha256: 'c'.repeat(64), contractAddress: contract,
+  }), response(), new URL('https://api.test/api/owner/operations/a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11/confirm'), 'https://tron-transfer.onrender.com')
+  assert.equal(second.replies[0].status, 400)
+  assert.equal(second.replies[0].payload.error, 'OWNER_OPERATION_INTENT_HASH_MISMATCH')
+  assert.equal(second.transitions.length, 0)
+})
+
+test('Owner automatic execution fails closed on a fresh resource shortfall without signing or broadcast', async () => {
+  const fixture = makeExecutionFixture({ preflightFailure: true })
+  await fixture.api.handle(request('POST', { autoExecute: true, intentSha256: fixture.intentSha256, contractAddress: contract }), response(), new URL('https://api.test/api/owner/operations/a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11/confirm'), 'https://tron-transfer.onrender.com')
   assert.equal(fixture.replies[0].status, 423)
   assert.equal(fixture.counts.broadcast, 0)
   assert.equal(fixture.transitions.at(-1).state, 'failed')
@@ -606,7 +608,7 @@ test('Owner confirmation remains disabled without both explicit Mainnet executio
   assert.equal(fixture.counts.broadcast, 0)
 })
 
-test('Owner confirmation never broadcasts if recovered signature or permission evidence fails', async () => {
+test('Owner automatic execution never broadcasts if recovered signature or permission evidence fails', async () => {
   const fixture = makeExecutionFixture({ signatureFailure: true })
   await fixture.api.handle(request('POST', {
     confirmationPhrase: 'CONFIRM TRON MAINNET OWNER OPERATION',
