@@ -19,7 +19,7 @@ test('one application session is restored and shared with the Sponsor workspace'
   const app = await read('App.jsx')
   const sponsor = await read('SponsorWalletManager.jsx')
   assert.match(app, /restoreApplicationSession/)
-  assert.match(app, /APPLICATION SESSION ACTIVE/)
+  assert.match(app, /Application authenticated/)
   assert.match(sponsor, /ownerAuth\.session\(\)/)
   assert.match(sponsor, /sponsorAuth\.session\(\)/)
   assert.match(sponsor, /onLogout/)
