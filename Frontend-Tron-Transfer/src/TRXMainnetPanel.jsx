@@ -297,7 +297,6 @@ export default function TRXMainnetPanel({ wallet, onConnect, activePage = 'home'
     const prepared = await wallet.authClient.apiRequest('/api/owner/deployment/prepare', {
       method: 'POST', csrf: true,
       body: {
-        confirmationPhrase: 'PREPARE TRӾ MAINNET DEPLOYMENT',
         autoExecute: true,
         idempotencyKey: makeIdempotencyKey(),
         feeLimitSun: String(feeCapSun),
