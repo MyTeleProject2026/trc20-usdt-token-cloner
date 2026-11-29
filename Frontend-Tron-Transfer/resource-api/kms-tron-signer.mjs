@@ -154,6 +154,21 @@ export async function createKmsTronSigner({
     publicKeys.set(config.keyArn, address)
     return address
   }
+  // Public-key identity verification is deliberately available while transaction
+  // signing remains disabled. It performs GetPublicKey only and never calls Sign.
+  async function verifyWalletIdentity(role) {
+    const config = assertKmsSignerConfiguration({ role, env, enabled: true })
+    const address = await verifyKey(role, config)
+    return Object.freeze({
+      role,
+      address,
+      keyArn: config.keyArn,
+      region: config.region,
+      signingEnabled: env.TRON_KMS_SIGNING_ENABLED === 'true',
+      transactionSigned: false,
+      broadcast: false,
+    })
+  }
   async function signPreparedTransaction({ role, transaction }) {
     const config = assertKmsSignerConfiguration({ role, env })
     if (!transaction || typeof transaction !== 'object' || Array.isArray(transaction)
@@ -178,5 +193,5 @@ export async function createKmsTronSigner({
     if (signed.txID !== transaction.txID || signed.raw_data_hex !== transaction.raw_data_hex) fail('KMS_SIGNED_TRANSACTION_MUTATED', 502)
     return Object.freeze({ signedTransaction: signed, signerAddress: config.expectedAddress, keyArn: config.keyArn, digest: computedTxId })
   }
-  return Object.freeze({ signPreparedTransaction, verifyKey })
+  return Object.freeze({ signPreparedTransaction, verifyKey, verifyWalletIdentity })
 }
