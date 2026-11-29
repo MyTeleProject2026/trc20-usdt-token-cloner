@@ -1,4 +1,4 @@
-import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
 import pg from 'pg'
 import { isIP } from 'node:net'
 import { TronWeb } from 'tronweb'
@@ -32,11 +32,7 @@ function sponsorClientIp(req) {
   if (isIP(cloudflareIp)) return cloudflareIp
   return req.socket?.remoteAddress || 'unknown'
 }
-function equalText(a, b) {
-  const left = Buffer.from(String(a || ''))
-  const right = Buffer.from(String(b || ''))
-  return left.length === right.length && left.length > 0 && timingSafeEqual(left, right)
-}
+
 function validAddress(value) {
   if (typeof value !== 'string' || !/^T[1-9A-HJ-NP-Za-km-z]{33}$/.test(value)) return false
   let decoded = 0n
@@ -290,38 +286,7 @@ async function readSponsorWritesPaused(db) {
   return result.rows?.[0]?.writes_paused === true
 }
 
-function sessionSecret(env) {
-  return typeof env.SPONSOR_SESSION_SECRET === 'string' && Buffer.byteLength(env.SPONSOR_SESSION_SECRET) >= 32
-    ? env.SPONSOR_SESSION_SECRET : null
-}
-function sponsorLedgerDurabilityVerified(env) {
-  return env.SPONSOR_LEDGER_DURABLE === 'true'
-    && env.SPONSOR_LEDGER_BACKUP_VERIFIED === 'true'
-    && env.SPONSOR_LEDGER_RESTORE_TESTED === 'true'
-}
-function issueSession(address, env, now = Date.now()) {
-  const secret = sessionSecret(env)
-  if (!secret) throw new Error('sponsor-session-secret-not-configured')
-  const payload = Buffer.from(JSON.stringify({ address, network: 'mainnet', exp: now + SESSION_TTL_MS })).toString('base64url')
-  const signature = createHmac('sha256', secret).update(payload).digest('base64url')
-  return payload + '.' + signature
-}
-function verifySession(req, env, now = Date.now()) {
-  const secret = sessionSecret(env)
-  if (!secret) return null
-  const authorization = String(req.headers?.authorization || '')
-  const match = authorization.match(/^Bearer ([A-Za-z0-9_.-]{30,2048})$/)
-  if (!match) return null
-  const [payload, signature] = match[1].split('.')
-  if (!payload || !signature) return null
-  const expected = createHmac('sha256', secret).update(payload).digest('base64url')
-  if (!equalText(signature, expected)) return null
-  try {
-    const value = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'))
-    if (value.network !== 'mainnet' || value.exp <= now || value.address !== env.SPONSOR_MAINNET_ADDRESS) return null
-    return value
-  } catch { return null }
-}
+
 function challengeMessage({ address, nonce, expiresAt }) {
   return [
     'TRON TRANSFER SPONSOR WALLET SESSION',
