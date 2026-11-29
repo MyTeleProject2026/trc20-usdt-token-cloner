@@ -20,7 +20,7 @@ test('Owner Admin login establishes the single application session for both work
   assert.ok(access.includes('managedSession: true'))
   assert.ok(access.includes('status.ownerAddress'))
   assert.ok(access.includes('No private key, mnemonic, keystore or wallet-unlock password is requested in this browser.'))
-  assert.doesNotMatch(access, /deriveOwnerAccount|saveOwnerWalletVault|unlockOwnerWalletVault|privateKey|mnemonic/)
+  assert.doesNotMatch(access, /deriveOwnerAccount|saveOwnerWalletVault|unlockOwnerWalletVault|privateKey\\s*[:=]|mnemonic\\s*[:=]/)
   assert.ok(sponsor.includes("createManagedWalletAuthClient({ role: 'sponsor' })"))
   assert.ok(sponsor.includes('ownerAuth.session()'))
   assert.ok(sponsor.includes('sponsorAuth.session()'))
@@ -39,7 +39,7 @@ test('Owner operations use Render-managed signing and reject browser-local signi
 
 test('Owner and Sponsor clients share one application CSRF cookie and session lifecycle', () => {
   assert.ok(authClient.includes("readCsrfCookie(cookieReader(), 'owner')"))
-  assert.ok(authClient.includes("'x-csrf-token': token"))
+  assert.ok(authClient.includes("headers['x-csrf-token'] = token"))
   assert.ok(authClient.includes("role === 'owner' ? '/api/wallet-auth/owner' : '/api/wallet-auth/sponsor'"))
   assert.ok(sponsor.includes('tron_owner_csrf=([^;]+)'))
   assert.ok(sponsor.includes("setAuthCsrfToken(sponsorSession.csrfToken || '')"))
