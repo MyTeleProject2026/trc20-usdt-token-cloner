@@ -238,6 +238,8 @@ test('Render Owner and Sponsor signer identity checks are role-session bound and
     assert.equal(audits.at(-1).address, address)
     assert.equal(audits.at(-1).sessionId, sessionId)
     assert.equal(audits.at(-1).source, 'render-server-signer')
+    assert.equal(audits.at(-1).signatureRecoveryVerified, true)
+    assert.equal(audits.at(-1).signingTestDigest, 'a'.repeat(64))
   }
 })
 
