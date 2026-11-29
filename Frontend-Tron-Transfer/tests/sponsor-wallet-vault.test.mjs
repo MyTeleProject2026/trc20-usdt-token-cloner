@@ -36,7 +36,7 @@ test('Sponsor local vault is independent from the Owner and matches the authenti
   assert.ok(ui.includes('account.address !== managedSponsorAddress'))
   assert.ok(ui.includes("sponsorApiRequest('/api/sponsor/status')"))
   assert.ok(ui.includes("typeof status?.ownerAddress === 'string'"))
-  assert.ok(ui.includes("The configured Owner Mainnet address is not available yet. Refresh Sponsor status and try again; Owner login is not required."))
+  assert.ok(ui.includes('onRequestOwnerLogin'), 'Sponsor must open the one Owner Admin login instead of presenting a second password form')
   assert.ok(!ui.includes('Authenticate the configured Owner account first.'))
   assert.ok(!ui.includes('const OWNER_ADDRESS ='))
   assert.ok(ui.includes('account.address !== managedSponsorAddress'))
