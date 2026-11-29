@@ -41,6 +41,7 @@ test('exchange theme changes presentation only and retains existing Owner and Sp
     assert.ok(app.includes("id: '" + route + "'"), 'missing existing Sponsor route: ' + route)
   }
   assert.ok(sponsor.includes('requestSponsorConfirmation'))
-  assert.ok(sponsor.includes('signSponsorTransaction'))
+  assert.ok(sponsor.includes('renderServerSigning'))
+  assert.doesNotMatch(sponsor, /signSponsorTransaction|wallet\\?\\.privateKey/)
   assert.ok(panel.includes('issueOwnerSupply') && panel.includes('batchCredit') && panel.includes('unpauseTransfers'))
 })
