@@ -9,6 +9,8 @@ const OWNER = 'TNj5wv4bC5bYTrYWBLPmcxUPRRdx9GRVwp'
 const SPONSOR_LEDGER_MIGRATION_SHA256 = 'cb2f2a8e1eba285dc196dbc904c68996bdaf64b9c11d80bd56a87a5866d5d32a'
 const SIGNATURE = 'a'.repeat(130)
 const APPLICATION_SESSION_FIXTURE = 'application-session-fixture'
+const TEST_DATABASE_URL = 'postgres://sponsor_test:secret@db.example.neon.tech:5432/sponsor_test?sslmode=require'
+const TEST_DATABASE_IDENTITY = '3617cad98a2ce760d2721650211863298975e4c710254594b58ea1407f1f69c0'
 
 function request(method, path, body, token, applicationSessionFixture, client = {}) {
   const stream = Readable.from(body === undefined ? [] : [Buffer.from(JSON.stringify(body))])
@@ -32,8 +34,8 @@ function setup({ database = null, engine = null, managedSigner = null, databaseU
     SPONSOR_LEDGER_RESTORE_TESTED: 'true',
     SPONSOR_MAINNET_ADDRESS: SPONSOR,
     TRON_OWNER_ADDRESS: OWNER,
-    ...(databaseUrl ? { DATABASE_URL: databaseUrl } : {}),
-    ...(expectedDatabaseIdentitySha256 ? { OWNER_ADMIN_EXPECTED_DATABASE_IDENTITY_SHA256: expectedDatabaseIdentitySha256 } : {}),
+    ...(databaseUrl ? { DATABASE_URL: databaseUrl } : database ? { DATABASE_URL: TEST_DATABASE_URL } : {}),
+    ...(expectedDatabaseIdentitySha256 ? { OWNER_ADMIN_EXPECTED_DATABASE_IDENTITY_SHA256: expectedDatabaseIdentitySha256 } : database && !databaseUrl ? { OWNER_ADMIN_EXPECTED_DATABASE_IDENTITY_SHA256: TEST_DATABASE_IDENTITY } : {}),
     SPONSOR_TRANSACTION_ENGINE_ENABLED: 'false',
     SPONSOR_MAINNET_BROADCAST_ENABLED: 'false',
   }
