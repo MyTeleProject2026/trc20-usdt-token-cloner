@@ -901,7 +901,7 @@ export function createSponsorResourceApi({
     if (req.method === 'POST' && path === '/api/sponsor/operations/prepare') {
       if (!databaseTargetIdentityMatches(env)) return reply(res, 503, { success: false, error: 'sponsor-ledger-database-identity-not-accepted' }, origin)
       if (!sponsorLedgerDurabilityVerified(env)) return reply(res, 503, { success: false, error: 'sponsor-ledger-durability-not-verified' }, origin)
-      if ((!localSponsorSigningImplemented() && !managedSigningStatus().ready) || typeof engine.prepare !== 'function') return reply(res, 423, { success: false, error: 'sponsor-signer-not-implemented' }, origin)
+      if (!managedSigningStatus().ready || typeof engine.prepare !== 'function') return reply(res, 423, { success: false, error: 'sponsor-render-signer-required' }, origin)
       if (engine.readiness().clientSigningAvailable !== true) return reply(res, 423, { success: false, error: 'sponsor-mainnet-execution-gates-disabled' }, origin)
       if (!rateLimit(req, 'prepare', 5)) return reply(res, 429, { success: false, error: 'rate-limited' }, origin)
       let body
@@ -957,7 +957,7 @@ export function createSponsorResourceApi({
           resource: intent.resource, amountSun: intent.amountSun, sponsorAddress: prepared.sponsorAddress,
           ownerAddress, recipientAddress: prepared.ownerAddress, unsignedTransaction: prepared.transaction, feePolicy: prepared.feePolicy,
           expiresAt: new Date(Number(prepared.transaction.raw_data.expiration)).toISOString(),
-          note: managedSigningStatus().signingMode === 'render-server' ? 'Unsigned Mainnet transaction only. The isolated Render Sponsor signer may sign this exact payload after explicit submission; no private key is sent to the browser.' : 'Unsigned Mainnet transaction only. Sign locally in the imported Sponsor vault; do not alter transaction bytes.',
+          note: managedSigningStatus().signingMode === 'render-server' ? 'Unsigned Mainnet transaction only. The isolated Render Sponsor signer may sign this exact payload after explicit submission; no private key is sent to the browser.' : 'Unsigned Mainnet transaction only. Only the Render Sponsor signer is accepted; browser signatures are rejected.',
         }, origin)
       } catch {
         if (client && open) await client.query('ROLLBACK').catch(() => {})
@@ -995,17 +995,16 @@ export function createSponsorResourceApi({
     if (req.method === 'POST' && path === '/api/sponsor/operations/submit') {
       if (!databaseTargetIdentityMatches(env)) return reply(res, 503, { success: false, error: 'sponsor-ledger-database-identity-not-accepted' }, origin)
       if (!sponsorLedgerDurabilityVerified(env)) return reply(res, 503, { success: false, error: 'sponsor-ledger-durability-not-verified' }, origin)
-      if ((!localSponsorSigningImplemented() && !managedSigningStatus().ready) || typeof engine.submitSigned !== 'function') return reply(res, 423, { success: false, error: 'sponsor-signer-not-implemented' }, origin)
+      if (!managedSigningStatus().ready || typeof engine.submitSigned !== 'function') return reply(res, 423, { success: false, error: 'sponsor-render-signer-required' }, origin)
       if (engine.readiness().clientSigningAvailable !== true) return reply(res, 423, { success: false, error: 'sponsor-mainnet-execution-gates-disabled' }, origin)
       const managedSigningRequested = env.TRON_RENDER_SIGNING_ENABLED === 'true'
       const managedSigningAvailable = managedSigningRequested && managedSigningStatus().ready && typeof managedSigner?.signPreparedTransaction === 'function'
-      if (managedSigningRequested && !managedSigningAvailable) return reply(res, 503, { success: false, error: 'sponsor-render-signer-unavailable' }, origin)
+      if (!managedSigningAvailable) return reply(res, 503, { success: false, error: 'sponsor-render-signer-unavailable' }, origin)
       if (!rateLimit(req, 'submit', 3)) return reply(res, 429, { success: false, error: 'rate-limited' }, origin)
       let body
       try { body = await readBody(req, 64_000) } catch (error) { return reply(res, error.status || 400, { success: false, error: error.message }, origin) }
-      if (managedSigningAvailable && body.signedTransaction !== undefined) return reply(res, 400, { success: false, error: 'sponsor-managed-signer-does-not-accept-client-signature' }, origin)
-      if (!IDEMPOTENCY.test(String(body.operationReference || ''))
-        || (!managedSigningAvailable && (!body.signedTransaction || typeof body.signedTransaction !== 'object'))) {
+      if (body.signedTransaction !== undefined) return reply(res, 400, { success: false, error: 'sponsor-render-signer-does-not-accept-client-signature' }, origin)
+      if (!IDEMPOTENCY.test(String(body.operationReference || ''))) {
         return reply(res, 400, { success: false, error: 'invalid-signed-sponsor-transaction' }, origin)
       }
       const db = getDatabase()
@@ -1036,7 +1035,7 @@ export function createSponsorResourceApi({
           await client.query('ROLLBACK'); open = false
           return reply(res, 409, { success: false, error: 'prepared-operation-wallet-configuration-changed', retryAllowed: false }, origin)
         }
-        let signedTransaction = body.signedTransaction
+        let signedTransaction
         if (managedSigningAvailable) {
           const managedResult = await managedSigner.signPreparedTransaction({ role: 'sponsor', transaction: row.prepared_transaction })
           if (managedResult?.signerAddress !== row.sponsor_address || !managedResult?.signedTransaction) {
