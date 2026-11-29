@@ -542,7 +542,7 @@ export function createSponsorResourceApi({
           { id: 'writes-remain-paused-until-release', state: sponsorWritesPaused ? 'passed' : 'blocked' },
           { id: 'owner-session-for-guarded-administration', state: adminConfigured ? 'passed' : 'blocked' },
           { id: 'single-application-session-authentication', state: typeof authenticateManagedSession === 'function' ? 'passed' : 'blocked' },
-          { id: 'sponsor-local-transaction-signer', state: engineExecutionProtocolReady ? 'passed' : 'blocked' },
+          { id: 'sponsor-transaction-engine-protocol', state: engineExecutionProtocolReady ? 'passed' : 'blocked' },
           { id: 'managed-signing-mode-configuration', state: managedStatus.ready ? 'passed' : 'blocked' },
           { id: 'mainnet-execution-explicitly-disabled', state: readiness.enabled !== true ? 'passed' : 'review-required' },
         ]
