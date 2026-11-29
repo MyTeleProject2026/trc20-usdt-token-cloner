@@ -450,10 +450,9 @@ export function createSponsorResourceApi({
   const buildStatusPayload = async () => {
         const readiness = engine.readiness()
         const managedStatus = managedSigningStatus()
-        // The engine exposes the client-local signing protocol. This is a code-capability
-        // check only; wallet unlock, Mainnet flags, ledger acceptance and pause state
-        // remain independent gates.
-        const localSignerReady = localSponsorSigningImplemented()
+        // The engine exposes the transaction submission protocol. Render performs
+        // role-specific signing; wallet secrets are not required in the browser.
+        const engineExecutionProtocolReady = localSponsorSigningImplemented()
         const databaseConnection = sponsorDatabaseConnectionInfo(env)
         const dbConfigured = databaseConnection.configured
         const expectedDatabaseIdentity = typeof env.OWNER_ADMIN_EXPECTED_DATABASE_IDENTITY_SHA256 === 'string'
@@ -567,7 +566,7 @@ export function createSponsorResourceApi({
           { id: 'writes-remain-paused-until-release', state: sponsorWritesPaused ? 'passed' : 'blocked' },
           { id: 'owner-session-for-guarded-administration', state: adminConfigured ? 'passed' : 'blocked' },
           { id: 'session-authentication-configured', state: sessionSecret(env) ? 'passed' : 'blocked' },
-          { id: 'sponsor-local-transaction-signer', state: localSignerReady ? 'passed' : 'blocked' },
+          { id: 'sponsor-local-transaction-signer', state: engineExecutionProtocolReady ? 'passed' : 'blocked' },
           { id: 'managed-signing-mode-configuration', state: managedStatus.ready ? 'passed' : 'blocked' },
           { id: 'mainnet-execution-explicitly-disabled', state: readiness.enabled !== true ? 'passed' : 'review-required' },
         ]
@@ -584,7 +583,7 @@ export function createSponsorResourceApi({
           { id: 'sponsor-ledger-schema-and-control-row', state: databaseReady ? 'passed' : 'blocked' },
           { id: 'sponsor-ledger-migration-checksum', state: databaseStatus === 'ready' ? 'passed' : 'blocked' },
           { id: 'backup-and-restore-attestation', state: ledgerDurabilityVerified ? 'passed' : 'blocked' },
-          { id: 'sponsor-local-signer', state: localSignerReady && readiness.clientSigningAvailable === true ? 'passed' : 'blocked' },
+          { id: 'sponsor-render-server-signer', state: managedStatus.ready ? 'passed' : 'blocked' },
           { id: 'managed-signing-mode-configuration', state: managedStatus.ready ? 'passed' : 'blocked' },
           { id: 'mainnet-transaction-engine', state: readiness.enabled === true && readiness.broadcastAvailable === true ? 'passed' : 'blocked' },
           { id: 'sponsor-session-authentication', state: Boolean(sessionSecret(env)) ? 'passed' : 'blocked' },
@@ -626,15 +625,13 @@ export function createSponsorResourceApi({
           engineEnabled: readiness.enabled === true,
           broadcastAvailable: readiness.broadcastAvailable === true,
           clientSigningAvailable: readiness.clientSigningAvailable === true,
-          localSignerReady,
+          engineExecutionProtocolReady,
           managedSigningEnabled: managedStatus.enabled,
           managedSigningReady: managedStatus.ready,
           renderSigningEnabled: env.TRON_RENDER_SIGNING_ENABLED === 'true',
           renderSigningReady: env.TRON_RENDER_SIGNING_ENABLED === 'true' && managedStatus.ready,
-          renderSigningEnabled: false,
-          renderSigningReady: env.TRON_RENDER_SIGNING_ENABLED === 'true' && managedStatus.ready,
           signingMode: managedStatus.signingMode,
-          transactionExecutionAvailable: managedStatus.ready && localSignerReady && readiness.clientSigningAvailable === true && readiness.enabled === true && readiness.broadcastAvailable === true && ownerWalletEnrolled && sponsorWalletEnrolled && ownerSignerAcceptanceVerified && sponsorSignerAcceptanceVerified && databaseReady && databaseIdentityMatches && !sponsorWritesPaused && Boolean(sessionSecret(env)) && ownerAddressMatches && sponsorIndependent && ledgerDurabilityVerified && env.SPONSOR_WRITES_RELEASE_ENABLED === 'true',
+          transactionExecutionAvailable: managedStatus.ready && engineExecutionProtocolReady && readiness.enabled === true && readiness.broadcastAvailable === true && ownerWalletEnrolled && sponsorWalletEnrolled && ownerSignerAcceptanceVerified && sponsorSignerAcceptanceVerified && databaseReady && databaseIdentityMatches && !sponsorWritesPaused && Boolean(sessionSecret(env)) && ownerAddressMatches && sponsorIndependent && ledgerDurabilityVerified && env.SPONSOR_WRITES_RELEASE_ENABLED === 'true',
           feePolicy: readiness.feePolicy,
           stakingPolicy: readiness.stakingPolicy,
           ownerTopupPolicy: readiness.ownerTopupPolicy,
