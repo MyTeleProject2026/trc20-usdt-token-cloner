@@ -24,7 +24,8 @@ function make(overrides={}) {
     estimateEnergy:overrides.estimateEnergy,
     readResources:overrides.readResources,
     getBalance:overrides.getBalance,
-    kmsSigner:overrides.kmsSigner,
+    managedSigner:overrides.managedSigner,
+    managedSignerReadyOverride:overrides.managedSignerReadyOverride,
     calculateBudget:overrides.calculateBudget,
     assertBudget:overrides.assertBudget,
     assertIntegrity:overrides.assertIntegrity,
@@ -137,7 +138,7 @@ test('deployment confirmation is locked even when readiness checks pass', async(
 })
 
 
-test('deployment confirmation accepts full-size local Owner Wallet transaction payloads before applying execution gates', async()=>{
+test('deployment confirmation applies execution gates before any signing attempt', async()=>{
  const {api,replies}=make()
  await api.handle(req('POST',{
   operationId:'123e4567-e89b-42d3-a456-426614174000',
@@ -150,7 +151,7 @@ test('deployment confirmation accepts full-size local Owner Wallet transaction p
  assert.equal(replies[0].payload.error,'TRAX_DEPLOYMENT_EXECUTION_GATES_LOCKED')
 })
 
-test('deployment confirmation refuses to claim an operation without a local Owner Wallet signature', async()=>{
+test('deployment confirmation refuses to claim an operation without the Render Owner signer', async()=>{
  const {api,replies}=make({env:{
   TRAX_DEPLOYMENT_EXECUTION_ENABLED:'true',
   TRAX_DEPLOYMENT_MAINNET_ACK:'CONFIRM_ARTIFACT_PINNED_TRAX_DEPLOYMENT',
@@ -163,11 +164,11 @@ test('deployment confirmation refuses to claim an operation without a local Owne
   intentSha256:'d'.repeat(64),
   confirmationPhrase:'CONFIRM TRӾ MAINNET DEPLOYMENT',
  }),res(),new URL('https://api.test/api/owner/deployment/confirm'),null)
- assert.equal(replies[0].status,409)
- assert.equal(replies[0].payload.error,'TRAX_DEPLOYMENT_OWNER_SIGNATURE_REQUIRED')
+ assert.equal(replies[0].status,503)
+ assert.equal(replies[0].payload.error,'TRAX_DEPLOYMENT_RENDER_SIGNER_REQUIRED')
 })
 
-test('deployment confirmation persists verified local signature without broadcasting', async()=>{
+test('deployment confirmation persists Render Owner signature without broadcasting', async()=>{
  const state={value:'prepared'}
  const events=[]
  const artifact={contractName:'Restricted1TRAX',compiler:'solc 0.8.25',artifactSha256:'4'.repeat(64),creationBytecodeSha256:'2'.repeat(64),runtimeBytecodeSha256:'3'.repeat(64),sourceSha256:'1'.repeat(64),abi:[],bytecode:'6000',deployedBytecode:'6001'}
@@ -189,11 +190,12 @@ test('deployment confirmation persists verified local signature without broadcas
   assertIntegrity:()=>true,predictAddress:()=> 'T'+'A'.repeat(33),estimateEnergy:async()=>({energyUsed:1}),readResources:async()=>({}),
   calculateBudget:()=>({}),assertBudget:()=>true,
   session:{address:owner,sessionId:1},
-  
+  managedSignerReadyOverride:()=>true,
+  managedSigner:{async signPreparedTransaction(){events.push('render-sign');return {signedTransaction:signed,signerAddress:owner}}},
   broadcastDeployment:async()=>{events.push('broadcast');assert.equal(state.value,'broadcast-unknown');return {result:true}},
  })
- await api.handle(req('POST',{operationId:'123e4567-e89b-42d3-a456-426614174000',intentSha256:'d'.repeat(64),confirmationPhrase:'CONFIRM TRӾ MAINNET DEPLOYMENT',signedTransaction:signed}),res(),new URL('https://api.test/api/owner/deployment/confirm'),null)
- assert.deepEqual(events,['persist-signed'])
+ await api.handle(req('POST',{operationId:'123e4567-e89b-42d3-a456-426614174000',intentSha256:'d'.repeat(64),confirmationPhrase:'CONFIRM TRӾ MAINNET DEPLOYMENT'}),res(),new URL('https://api.test/api/owner/deployment/confirm'),null)
+ assert.deepEqual(events,['render-sign','persist-signed'])
  assert.equal(state.value,'signed')
  assert.equal(replies[0].status,200)
  assert.equal(replies[0].payload.broadcastApproval.required,true)
@@ -219,10 +221,12 @@ test('signing stage never attempts a broadcast, even when execution gates are en
   database:db,artifactLoader:async()=>artifact,tronWebFactory:()=>fakeTron,
   assertIntegrity:()=>true,predictAddress:()=> 'T'+'A'.repeat(33),estimateEnergy:async()=>({energyUsed:1}),readResources:async()=>({}),calculateBudget:()=>({}),assertBudget:()=>true,
   session:{address:owner,sessionId:1},
+  managedSignerReadyOverride:()=>true,
+  managedSigner:{async signPreparedTransaction(){events.push('render-sign');return {signedTransaction:signed,signerAddress:owner}}},
   broadcastDeployment:async()=>{events.push('broadcast-attempt');throw new Error('socket reset')},
  })
- await api.handle(req('POST',{operationId:'123e4567-e89b-42d3-a456-426614174000',intentSha256:'d'.repeat(64),confirmationPhrase:'CONFIRM TRӾ MAINNET DEPLOYMENT',signedTransaction:signed}),res(),new URL('https://api.test/api/owner/deployment/confirm'),null)
- assert.deepEqual(events,['signed'])
+ await api.handle(req('POST',{operationId:'123e4567-e89b-42d3-a456-426614174000',intentSha256:'d'.repeat(64),confirmationPhrase:'CONFIRM TRӾ MAINNET DEPLOYMENT'}),res(),new URL('https://api.test/api/owner/deployment/confirm'),null)
+ assert.deepEqual(events,['render-sign','signed'])
  assert.equal(state.value,'signed')
  assert.equal(replies[0].status,200)
  assert.equal(replies[0].payload.broadcastApproval.required,true)
@@ -297,12 +301,14 @@ test('deployment confirmation verifies recovered signature and live permission b
   tronWebFactory:()=>fakeTron,assertIntegrity:()=>true,predictAddress:()=> 'T'+'A'.repeat(33),
   estimateEnergy:async()=>({energyUsed:1}),readResources:async()=>({}),calculateBudget:()=>({}),assertBudget:()=>true,
   session:{address:owner,sessionId:1},
+  managedSignerReadyOverride:()=>true,
+  managedSigner:{async signPreparedTransaction(){events.push('render-sign');return {signedTransaction:signed,signerAddress:owner}}},
   verifySigner:async()=>{events.push('verify-signature')},
   verifyPermission:async()=>{events.push('verify-permission')},
   broadcastDeployment:async()=>{events.push('broadcast');return {result:true}},
  })
- await api.handle(req('POST',{operationId:'123e4567-e89b-42d3-a456-426614174000',intentSha256:'d'.repeat(64),confirmationPhrase:'CONFIRM TRӾ MAINNET DEPLOYMENT',signedTransaction:signed}),res(),new URL('https://api.test/api/owner/deployment/confirm'),null)
- assert.deepEqual(events,['verify-signature','verify-permission','persist-signed'])
+ await api.handle(req('POST',{operationId:'123e4567-e89b-42d3-a456-426614174000',intentSha256:'d'.repeat(64),confirmationPhrase:'CONFIRM TRӾ MAINNET DEPLOYMENT'}),res(),new URL('https://api.test/api/owner/deployment/confirm'),null)
+ assert.deepEqual(events,['render-sign','verify-signature','verify-permission','persist-signed'])
  assert.equal(replies[0].status,200)
  assert.equal(replies[0].payload.deployment.state,'signed')
  assert.equal(events.includes('broadcast'),false)
@@ -332,12 +338,14 @@ test('deployment signature failure blocks durable signing record and broadcast',
   database:db,tronWebFactory:()=>fakeTron,assertIntegrity:()=>true,predictAddress:()=> 'T'+'A'.repeat(33),
   estimateEnergy:async()=>({energyUsed:1}),readResources:async()=>({}),calculateBudget:()=>({}),assertBudget:()=>true,
   session:{address:owner,sessionId:1},
+  managedSignerReadyOverride:()=>true,
+  managedSigner:{async signPreparedTransaction(){events.push('render-sign');return {signedTransaction:signed,signerAddress:owner}}},
   verifySigner:async()=>{events.push('verify-signature');throw new Error('bad recovered signer')},
   verifyPermission:async()=>{events.push('verify-permission')},
   broadcastDeployment:async()=>{events.push('broadcast');return {result:true}},
  })
- await api.handle(req('POST',{operationId:'123e4567-e89b-42d3-a456-426614174000',intentSha256:'d'.repeat(64),confirmationPhrase:'CONFIRM TRӾ MAINNET DEPLOYMENT',signedTransaction:signed}),res(),new URL('https://api.test/api/owner/deployment/confirm'),null)
- assert.deepEqual(events,['verify-signature'])
+ await api.handle(req('POST',{operationId:'123e4567-e89b-42d3-a456-426614174000',intentSha256:'d'.repeat(64),confirmationPhrase:'CONFIRM TRӾ MAINNET DEPLOYMENT'}),res(),new URL('https://api.test/api/owner/deployment/confirm'),null)
+ assert.deepEqual(events,['render-sign','verify-signature'])
  assert.equal(replies[0].status,503)
  assert.equal(events.includes('broadcast'),false)
 })
