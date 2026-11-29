@@ -166,7 +166,7 @@ export default function App() {
     window.dispatchEvent(new Event('tron-transfer:owner-login-complete'))
     setOwnerAccessOpen(false)
     setWalletError('')
-    setWalletNotice('Owner application session authenticated and the encrypted local Owner Wallet is unlocked. Every transaction still requires explicit confirmation.')
+    setWalletNotice('Application session authenticated. Both workspaces use this session; Render performs role-separated signing when execution gates permit.')
   }
 
   function lockWallet() {
@@ -177,41 +177,9 @@ export default function App() {
     setOwnerAdminPassword('')
     setOwnerAccessOpen(true)
     setActivePage('home')
-    setWalletNotice('Owner password session signed out and the local signing key has been cleared from memory.')
+    setWalletNotice('The single application session has been signed out.')
   }
 
-
-  useEffect(() => {
-    if (!wallet) return undefined
-    let idleTimer
-    let backgroundTimer
-    const lock = () => {
-      ownerAuthClient.logout().catch(() => {})
-      window.dispatchEvent(new Event('tron-transfer:owner-session-ended'))
-      setWallet(null)
-      setActivePage('home')
-      setOwnerAccessOpen(true)
-      setWalletNotice('Owner session automatically signed out and the local signing key was cleared. Sign in and unlock again to continue.')
-    }
-    const resetIdle = () => {
-      window.clearTimeout(idleTimer)
-      idleTimer = window.setTimeout(lock, 5 * 60 * 1000)
-    }
-    const onVisibility = () => {
-      window.clearTimeout(backgroundTimer)
-      if (document.visibilityState === 'hidden') backgroundTimer = window.setTimeout(lock, 60 * 1000)
-      else resetIdle()
-    }
-    for (const event of ['pointerdown','keydown','touchstart','scroll']) window.addEventListener(event, resetIdle, { passive: true })
-    document.addEventListener('visibilitychange', onVisibility)
-    resetIdle()
-    return () => {
-      window.clearTimeout(idleTimer)
-      window.clearTimeout(backgroundTimer)
-      for (const event of ['pointerdown','keydown','touchstart','scroll']) window.removeEventListener(event, resetIdle)
-      document.removeEventListener('visibilitychange', onVisibility)
-    }
-  }, [wallet])
 
   const sponsorWorkspace = activePage.startsWith('sponsor')
   const visibleNavItems = sponsorWorkspace ? NAV_ITEMS.filter(item => item.id.startsWith('sponsor')) : NAV_ITEMS.filter(item => !item.id.startsWith('sponsor'))
