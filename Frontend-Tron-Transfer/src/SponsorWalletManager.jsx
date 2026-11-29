@@ -1023,7 +1023,7 @@ export default function SponsorWalletManager({ activePage = 'sponsor', onNavigat
           <label className="sponsor-field">Type PAUSE_SPONSOR_MAINNET_WRITES to pause Sponsor writes<input value={sponsorControlPhrase} onChange={event => setSponsorControlPhrase(event.target.value)} autoComplete="off" spellCheck="false"/></label>
           <button type="button" className="sponsor-danger" disabled={busy || !ownerAdminReady || sponsorControlPhrase !== 'PAUSE_SPONSOR_MAINNET_WRITES'} onClick={() => void changeSponsorWriteControl(true)}>Pause Sponsor Mainnet writes</button>
         </>}
-        {!ownerAdminReady && <p className="sponsor-muted">Sign in once through Owner Admin to authorize this control. No separate workspace password is required.</p>}
+        {!ownerAdminReady && <p className="sponsor-muted">Sign in once through the application login to authorize this control. No separate workspace password is required.</p>}
       </div>}
       {activePage === 'sponsor' && <section className="sponsor-card sponsor-admin-authorization">
         <div className="sponsor-card-heading"><ShieldCheck/><div><h3>Owner Admin authorization</h3><p>{ownerAdminReady ? 'Shared application session verified for guarded Sponsor administration.' : 'The same application session authorizes both workspaces and guarded Sponsor administration.'}</p></div></div>
