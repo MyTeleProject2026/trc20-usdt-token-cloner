@@ -9,9 +9,9 @@ const OWNER = 'TNj5wv4bC5bYTrYWBLPmcxUPRRdx9GRVwp'
 const SECRET = 'test-session-secret-with-at-least-thirty-two-bytes'
 const SPONSOR_LEDGER_MIGRATION_SHA256 = 'cb2f2a8e1eba285dc196dbc904c68996bdaf64b9c11d80bd56a87a5866d5d32a'
 const SIGNATURE = 'a'.repeat(130)
-const OWNER_SESSION_FIXTURE = 'test-admin-token-with-at-least-thirty-two-bytes'
+const APPLICATION_SESSION_FIXTURE = 'test-admin-token-with-at-least-thirty-two-bytes'
 
-function request(method, path, body, token, ownerSessionFixture, client = {}) {
+function request(method, path, body, token, applicationSessionFixture, client = {}) {
   const stream = Readable.from(body === undefined ? [] : [Buffer.from(JSON.stringify(body))])
   stream.method = method
   stream.url = path
@@ -22,7 +22,7 @@ function request(method, path, body, token, ownerSessionFixture, client = {}) {
 function response() {
   return { status: 0, payload: null }
 }
-function setup({ database = null, engine = null, managedSigner = null, kmsSigner = null, ownerSessionFixture = OWNER_SESSION_FIXTURE, databaseUrl = '', expectedDatabaseIdentitySha256 = '', migrationChecksum = SPONSOR_LEDGER_MIGRATION_SHA256, recipientMigrationChecksum = 'b03b9abd49bc255158ed9ea61baa51690dea66f2d66374ac97c8fe5373443239', authenticateManagedSession = async req => req.headers?.['x-test-application-session'] === 'application-session-fixture' ? { address: SPONSOR, sessionId: 9 } : null, authenticateOwnerAdminSession = async req => req.headers?.['x-test-application-session'] === 'application-session-fixture' ? { address: OWNER, sessionId: 9 } : null } = {}) {
+function setup({ database = null, engine = null, managedSigner = null, kmsSigner = null, applicationSessionFixture = APPLICATION_SESSION_FIXTURE, databaseUrl = '', expectedDatabaseIdentitySha256 = '', migrationChecksum = SPONSOR_LEDGER_MIGRATION_SHA256, recipientMigrationChecksum = 'b03b9abd49bc255158ed9ea61baa51690dea66f2d66374ac97c8fe5373443239', authenticateManagedSession = async req => req.headers?.['x-test-application-session'] === 'application-session-fixture' ? { address: SPONSOR, sessionId: 9 } : null, authenticateOwnerAdminSession = async req => req.headers?.['x-test-application-session'] === 'application-session-fixture' ? { address: OWNER, sessionId: 9 } : null } = {}) {
   let clock = Date.now()
   const env = {
     SPONSOR_SESSION_SECRET: SECRET,
@@ -79,9 +79,9 @@ function setup({ database = null, engine = null, managedSigner = null, kmsSigner
   })
   return { api, calls, env, advanceClock: milliseconds => { clock += milliseconds } }
 }
-async function call(api, method, path, body, token, ownerSessionFixture = OWNER_SESSION_FIXTURE, client = {}) {
+async function call(api, method, path, body, token, applicationSessionFixture = APPLICATION_SESSION_FIXTURE, client = {}) {
   const res = response()
-  const handled = await api.handle(request(method, path, body, token, ownerSessionFixture, client), res, new URL(path, 'http://localhost'), null)
+  const handled = await api.handle(request(method, path, body, token, applicationSessionFixture, client), res, new URL(path, 'http://localhost'), null)
   assert.equal(handled, true)
   return res
 }
@@ -367,7 +367,7 @@ test('Owner-only Sponsor audit returns sanitized read-only ledger and signer acc
     database, databaseUrl, expectedDatabaseIdentitySha256,
     authenticateOwnerAdminSession: async (req, options) => {
       auditAuthOptions = options
-      return req.headers?.['x-test-owner-admin-session'] === 'valid' ? { address: OWNER } : null
+      return req.headers?.['x-test-application-session'] === 'application-session-fixture' ? { address: OWNER, sessionId: 9 } : null
     },
   })
   const denied = await call(api, 'GET', '/api/sponsor/audit', undefined, undefined, '')
@@ -455,12 +455,12 @@ test('Sponsor ledger bootstrap preserves arbitrary-recipient TRX transfer suppor
   assert.equal(denied.status, 401)
   assert.equal(schemaCreated, false)
 
-  const missingConfirmation = await call(api, 'POST', '/api/sponsor/ledger/bootstrap', {}, null, OWNER_SESSION_FIXTURE)
+  const missingConfirmation = await call(api, 'POST', '/api/sponsor/ledger/bootstrap', {}, null, APPLICATION_SESSION_FIXTURE)
   assert.equal(missingConfirmation.status, 400)
   assert.equal(missingConfirmation.payload.error, 'explicit-ledger-bootstrap-confirmation-required')
   assert.equal(schemaCreated, false)
 
-  const initialized = await call(api, 'POST', '/api/sponsor/ledger/bootstrap', { confirm: 'INITIALIZE_SPONSOR_LEDGER_SCHEMA' }, null, OWNER_SESSION_FIXTURE)
+  const initialized = await call(api, 'POST', '/api/sponsor/ledger/bootstrap', { confirm: 'INITIALIZE_SPONSOR_LEDGER_SCHEMA' }, null, APPLICATION_SESSION_FIXTURE)
   assert.equal(initialized.status, 200)
   assert.equal(initialized.payload.schemaInitialized, true)
   assert.equal(initialized.payload.databaseReady, true)
@@ -492,26 +492,27 @@ test('managed Owner Admin authorization for Sponsor bootstrap requires the CSRF-
     database,
     databaseUrl,
     expectedDatabaseIdentitySha256,
-    ownerSessionFixture: '',
+    applicationSessionFixture: '',
     authenticateOwnerAdminSession: async (req, options) => {
       assert.equal(options.requireCsrf, true)
-      const valid = String(req.headers.cookie || '').includes('tron_owner_session=owner-session')
-        && req.headers['x-csrf-token'] === 'owner-csrf-proof'
+      const valid = req.headers['x-test-application-session'] === 'application-session-fixture'
+        && String(req.headers.cookie || '').includes('tron_app_session=application-session')
+        && req.headers['x-csrf-token'] === 'application-csrf-proof'
         && req.headers.origin === 'https://tron-transfer.onrender.com'
       return valid ? { address: OWNER } : null
     },
   })
   const body = { confirm: 'INITIALIZE_SPONSOR_LEDGER_SCHEMA' }
   const denied = await call(api, 'POST', '/api/sponsor/ledger/bootstrap', body, null, '', {
-    headers: { cookie: 'tron_owner_session=owner-session' },
+    headers: { cookie: 'tron_app_session=application-session' },
   })
   assert.equal(denied.status, 401)
   assert.equal(schemaCreated, false)
 
   const accepted = await call(api, 'POST', '/api/sponsor/ledger/bootstrap', body, null, '', {
     headers: {
-      cookie: 'tron_owner_session=owner-session',
-      'x-csrf-token': 'owner-csrf-proof',
+      cookie: 'tron_app_session=application-session',
+      'x-csrf-token': 'application-csrf-proof',
       origin: 'https://tron-transfer.onrender.com',
     },
   })
@@ -598,7 +599,7 @@ test('Sponsor readiness distinguishes Sponsor execution from Owner-only ledger b
     execute: async () => assert.fail('execution must remain disabled'),
     reconcile: async () => ({ confirmed: false, status: 'not-solidified' }),
   }
-  const { api } = setup({ database, databaseUrl: 'postgres://configured', engine, ownerSessionFixture: 'too-short' })
+  const { api } = setup({ database, databaseUrl: 'postgres://configured', engine, applicationSessionFixture: 'too-short' })
   const result = await call(api, 'GET', '/api/sponsor/status')
   assert.equal(result.status, 200)
   assert.equal(result.payload.ownerAdminSessionRequired, false)
@@ -651,7 +652,7 @@ test('shared application session authorizes Sponsor intents without a separate w
   const intent = await call(api, 'POST', '/api/sponsor/intent', {
     operation: 'delegate', resource: 'ENERGY', amountSun: '1000000',
     idempotencyKey: 'managed-application-intent-test-0001',
-  }, null, OWNER_SESSION_FIXTURE, client)
+  }, null, APPLICATION_SESSION_FIXTURE, client)
   assert.equal(intent.status, 201)
   assert.equal(authCalls[0].requireCsrf, true)
 })
@@ -855,14 +856,14 @@ test('invalid resource combinations cannot create Sponsor intents', async () => 
 
 
 test('independent Sponsor session authorizes its own operation intent without an Owner session', async () => {
-  const { api } = setup({ ownerSessionFixture: '', authenticateOwnerAdminSession: null })
+  const { api } = setup({ applicationSessionFixture: '', authenticateOwnerAdminSession: null })
   const token = await authenticated(api)
   const body = {
     operation: 'topup', resource: 'TRX', amountSun: '1000000',
     idempotencyKey: 'sponsor-independent-topup-0123456789',
   }
   const sponsorAuthorized = await call(api, 'POST', '/api/sponsor/intent', body, token, null, {
-    headers: { 'x-sponsor-admin-token': OWNER_SESSION_FIXTURE },
+    headers: { 'x-sponsor-admin-token': APPLICATION_SESSION_FIXTURE },
   })
   assert.equal(sponsorAuthorized.status, 201)
   assert.equal(sponsorAuthorized.payload.success, true)
@@ -898,7 +899,7 @@ test('Sponsor transaction preparation fails closed until ledger durability, back
 })
 
 test('Sponsor transaction readiness does not depend on Owner Admin session availability', async () => {
-  const { api } = setup({ ownerSessionFixture: '', authenticateOwnerAdminSession: null })
+  const { api } = setup({ applicationSessionFixture: '', authenticateOwnerAdminSession: null })
   const status = await call(api, 'GET', '/api/sponsor/status')
   assert.equal(status.payload.ownerAdminSessionRequired, false)
   assert.equal(status.payload.ownerAdminSessionConfiguredForLedgerBootstrap, false)
@@ -1413,7 +1414,7 @@ test('Sponsor ledger bootstrap refuses a mismatched database identity before iss
   })
   const result = await call(api, 'POST', '/api/sponsor/ledger/bootstrap', {
     confirm: 'INITIALIZE_SPONSOR_LEDGER_SCHEMA',
-  }, null, OWNER_SESSION_FIXTURE)
+  }, null, APPLICATION_SESSION_FIXTURE)
   assert.equal(result.status, 503)
   assert.equal(result.payload.error, 'sponsor-ledger-database-identity-not-accepted')
   assert.deepEqual(queries, [])
