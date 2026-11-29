@@ -1022,7 +1022,7 @@ export default function SponsorWalletManager({ activePage = 'sponsor', onNavigat
         {sponsorSignerAcceptance && <small className="trax-signer-acceptance-result" role="status">Verified {new Date(sponsorSignerAcceptance.verifiedAt).toLocaleString()} · {sponsorSignerAcceptance.address}</small>}
         {sponsorSignerAcceptance && <small className="trax-signer-acceptance-result" role="status">{sponsorSignerAcceptance.auditRecorded ? 'Saved to the Sponsor security audit log.' : 'Signature verified, but durable audit logging is unavailable. Retry when the Resource API is healthy.'}</small>}
       </div>
-      <button type="button" className="sponsor-secondary" disabled={busy} onClick={() => void verifySponsorLocalSigner()}>Verify Render Sponsor signer</button>
+      <button type="button" className="sponsor-secondary" disabled={busy} onClick={() => void verifyManagedSponsorSigner()}>Verify Render Sponsor signer</button>
     </section>}
     <div className="sponsor-workspace-context" aria-live="polite"><span>SPONSOR WORKSPACE</span><b>{({ sponsor: 'Dashboard Home', 'sponsor-assets': 'Assets', 'sponsor-resources': 'Stake 2.0', 'sponsor-automation': 'Provide resources to Owner', 'sponsor-activity': 'Activity & audit' })[activePage] || 'Sponsor operations'}</b><small>TRON Mainnet · Independent Sponsor wallet</small></div>
 
