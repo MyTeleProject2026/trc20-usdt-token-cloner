@@ -144,7 +144,7 @@ async function readResourceSnapshot(address, tronWeb) {
 }
 
 async function sponsorApiRequest(path, { method = 'GET', body, csrfToken = '' } = {}) {
-  const csrf = csrfToken || String(document.cookie || '').match(/(?:^|;\s*)tron_sponsor_csrf=([^;]+)/)?.[1]
+  const csrf = csrfToken || String(document.cookie || '').match(/(?:^|;\s*)tron_owner_csrf=([^;]+)/)?.[1]
   const response = await fetch(RESOURCE_API + path, {
     method, cache: 'no-store', credentials: 'include',
     headers: {
@@ -181,6 +181,8 @@ export default function SponsorWalletManager({ activePage = 'sponsor', onNavigat
   const [managedSponsorAddress, setManagedSponsorAddress] = useState('')
   const [saved, setSaved] = useState(null)
   const [ownerAdminReady, setOwnerAdminReady] = useState(false)
+  const [ownerAdminCsrfToken, setOwnerAdminCsrfToken] = useState('')
+  const [authCsrfToken, setAuthCsrfToken] = useState('')
   const [amount, setAmount] = useState('10')
   const [transferRecipient, setTransferRecipient] = useState('')
   const [energyTarget, setEnergyTarget] = useState(() => readSavedTarget('energy', '1278524'))
@@ -720,7 +722,7 @@ export default function SponsorWalletManager({ activePage = 'sponsor', onNavigat
       <div><span className="sponsor-eyebrow">PRIVATE SPONSOR CONSOLE · TRON MAINNET</span><h2>TRON TRANSFER SPONSOR</h2><p>Independent treasury workspace for resource capacity, owner funding, delegation and transaction audit.</p></div>
       <span className="sponsor-network-pill"><i/> TRON MAINNET · LIVE DATA CHECK</span>
     </header>
-    {wallet && tronWeb && <section className="sponsor-signer-acceptance" aria-label="Sponsor local signer acceptance">
+    {wallet && tronWeb && <section className="sponsor-signer-acceptance" aria-label="Sponsor Render signer acceptance">
       <div>
         <span className="sponsor-eyebrow">RENDER SIGNER · SIGN-ONLY</span>
         <h3>Sponsor Render signer check</h3>
@@ -875,7 +877,7 @@ export default function SponsorWalletManager({ activePage = 'sponsor', onNavigat
     </div>}
     {confirmationRequest && <div className="sponsor-operation-review-backdrop" role="presentation">
       <section className="sponsor-operation-review-sheet" role="dialog" aria-modal="true" aria-labelledby="sponsor-operation-review-title">
-        <div className="sponsor-receipt-heading"><div><span className="sponsor-eyebrow">TRON TRANSFER · EXPLICIT APPROVAL</span><h3 id="sponsor-operation-review-title">{confirmationRequest.title}</h3><p>TRON Mainnet · Sponsor local signer</p></div></div>
+        <div className="sponsor-receipt-heading"><div><span className="sponsor-eyebrow">TRON TRANSFER · EXPLICIT APPROVAL</span><h3 id="sponsor-operation-review-title">{confirmationRequest.title}</h3><p>TRON Mainnet · Render-managed Sponsor signer</p></div></div>
         <pre className="sponsor-operation-review-message">{confirmationRequest.message}</pre>
         <p className="sponsor-muted">Nothing is signed or broadcast by opening this review. Continuing only authorizes the next guarded step shown above.</p>
         <div className="sponsor-actions"><button type="button" className="sponsor-secondary" onClick={() => resolveSponsorConfirmation(false)}>Cancel</button><button type="button" className="sponsor-primary" onClick={() => resolveSponsorConfirmation(true)}>{confirmationRequest.confirmLabel}</button></div>
