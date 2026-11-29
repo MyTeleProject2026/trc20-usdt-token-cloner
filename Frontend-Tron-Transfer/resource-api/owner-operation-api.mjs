@@ -564,16 +564,9 @@ export function createOwnerOperationApi({
   }
   const reply = (res, status, payload, origin) => { send(res, status, payload, origin); return true }
   const managedSigningRequested = () => env.TRON_RENDER_SIGNING_ENABLED === 'true'
-  const managedSigningReady = () => {
-    if (!managedSigningRequested() || env.TRON_KMS_SIGNING_ENABLED === 'true'
-      || typeof managedSigner?.signPreparedTransaction !== 'function') return false
-    try {
-      const tronWeb = makeTronWeb({ fullHost: mainnetHost(env), headers: rpcHeaders(env) })
-      assertRenderSignerConfiguration({ role: 'owner', env, tronWeb })
-      assertRenderSignerConfiguration({ role: 'sponsor', env, tronWeb })
-      return true
-    } catch { return false }
-  }
+  const managedSigningReady = () => managedSigningRequested()
+    && env.TRON_KMS_SIGNING_ENABLED !== 'true'
+    && typeof managedSigner?.signPreparedTransaction === 'function'
   const signingMode = () => managedSigningReady() ? 'render-server'
     : managedSigningRequested() ? 'render-unavailable' : 'render-disabled'
   const rateBuckets = new Map()
