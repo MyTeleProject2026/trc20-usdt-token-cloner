@@ -368,8 +368,8 @@ export default function TRXMainnetPanel({ wallet, onConnect, activePage = 'home'
 
   const prepareOwnerOperation = useCallback(async ({ operationType, summary, ...intent }) => {
     if (prepareInFlightRef.current) return prepareInFlightRef.current
-    const task = run('Preparing guarded TRON Mainnet Owner operation', async () => {
-      if (!walletReady || typeof wallet?.authClient?.apiRequest !== 'function') throw new Error('Authenticate the configured backend Owner session before preparing a write.')
+    const task = run('Preparing and executing guarded TRON Mainnet Owner operation', async () => {
+      if (!walletReady || typeof wallet?.authClient?.apiRequest !== 'function') throw new Error('Authenticate the application session before preparing a write.')
       const operationContractAddress = operationType === 'trx-transfer' ? 'TRX' : operationType === 'usdt-transfer' ? OFFICIAL_USDT_MAINNET_CONTRACT : tokenAddress.trim()
       if (!['trx-transfer', 'usdt-transfer'].includes(operationType) && !operationContractAddress) throw new Error('Enter the existing verified TRӾ Mainnet contract address.')
       if (!feeCapSun) throw new Error('Enter a valid transaction fee limit.')
@@ -378,10 +378,7 @@ export default function TRXMainnetPanel({ wallet, onConnect, activePage = 'home'
       try {
         result = await wallet.authClient.apiRequest('/api/owner/operations/prepare', {
           method: 'POST', csrf: true,
-          body: {
-            operationType, contractAddress: operationContractAddress,
-            feeLimitSun: String(feeCapSun), idempotencyKey, ...intent,
-          },
+          body: { operationType, contractAddress: operationContractAddress, feeLimitSun: String(feeCapSun), idempotencyKey, ...intent },
         })
         preparationKeyRef.current = ''
       } catch (requestError) {
@@ -389,17 +386,50 @@ export default function TRXMainnetPanel({ wallet, onConnect, activePage = 'home'
         throw requestError
       }
       if (!result.success || !result.operationId) throw new Error(result.error || 'OWNER_OPERATION_PREPARATION_FAILED')
+      let prepared = result
       if (result.replay) {
         const recovered = await wallet.authClient.apiRequest('/api/owner/operations/' + result.operationId)
-        setPendingOperation({ ...recovered.operation, ...result, ...recovered.operation, ownerAddress: connectedAddress, summary, executionEnabled: recovered.executionEnabled })
-        setNotice('An existing operation with this exact idempotency key was recovered. Review its stored intent and state; no new transaction was created.')
-        return recovered
+        prepared = { ...result, ...recovered.operation, ...recovered, operationId: result.operationId }
       }
-      setPendingOperation({ ...result, summary, state: result.state })
-      setConfirmationPhrase('')
+      if (prepared.state === 'awaiting-confirmation' && prepared.executionEnabled
+        && prepared.automaticExecutionEnabled && prepared.signingMode === 'render-server') {
+        try {
+          const executed = await wallet.authClient.apiRequest('/api/owner/operations/' + prepared.operationId + '/confirm', {
+            method: 'POST', csrf: true,
+            body: {
+              autoExecute: true,
+              intentSha256: prepared.intentSha256,
+              contractAddress: prepared.contractAddress || operationContractAddress,
+            },
+          })
+          setPendingOperation({
+            ...prepared, ...executed, operationId: prepared.operationId, summary,
+            state: executed.state || executed.operation?.state || 'broadcast-unknown',
+            executionEnabled: true, automaticExecutionEnabled: true,
+          })
+          setNotice(executed.message || 'The application session authorized the Render Owner signer to execute this exact operation. Receipt verification is pending.')
+          const journal = await wallet.authClient.apiRequest('/api/owner/operations?limit=20').catch(() => null)
+          if (journal?.success) setRecentOperations(journal.operations || [])
+          return executed
+        } catch (executionError) {
+          const latest = await wallet.authClient.apiRequest('/api/owner/operations/' + prepared.operationId).catch(() => null)
+          if (latest?.operation) {
+            setPendingOperation({
+              ...prepared, ...latest.operation, operationId: prepared.operationId, summary,
+              executionEnabled: latest.executionEnabled,
+              automaticExecutionEnabled: latest.automaticExecutionEnabled,
+            })
+          }
+          throw executionError
+        }
+      }
+      setPendingOperation({ ...prepared, summary, state: prepared.state, executionEnabled: prepared.executionEnabled, automaticExecutionEnabled: prepared.automaticExecutionEnabled })
+      setNotice(prepared.executionEnabled
+        ? 'Operation is prepared, but automatic managed execution is not enabled. No signature or broadcast was attempted.'
+        : 'Operation is prepared for review only. Mainnet execution gates remain disabled; no signature or broadcast was attempted.')
       const journal = await wallet.authClient.apiRequest('/api/owner/operations?limit=20').catch(() => null)
       if (journal?.success) setRecentOperations(journal.operations || [])
-      return result
+      return prepared
     })
     prepareInFlightRef.current = task
     try { return await task }
