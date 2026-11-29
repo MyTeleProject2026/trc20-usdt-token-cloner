@@ -6,6 +6,7 @@ import { normalizeMainnetAccountResources, normalizeMainnetPermissionSnapshot, e
 import { sponsorDatabaseConnectionString, databaseTargetIdentityMatches } from './sponsor-api.mjs'
 import { normalizePostgresTlsMode } from './scripts/sponsor-ledger-database-identity.mjs'
 import { assertKmsSignerConfiguration } from './kms-tron-signer.mjs'
+import { assertRenderSignerConfiguration } from './render-tron-signer.mjs'
 
 const { Pool } = pg
 const MAINNET = 'https://api.trongrid.io'
@@ -563,16 +564,25 @@ export function createOwnerOperationApi({
     return pool
   }
   const reply = (res, status, payload, origin) => { send(res, status, payload, origin); return true }
-  const kmsSigningReady = () => {
-    if (env.TRON_KMS_SIGNING_ENABLED !== 'true' || typeof kmsSigner?.signPreparedTransaction !== 'function') return false
+  const managedSigningRequested = () => env.TRON_RENDER_SIGNING_ENABLED === 'true' || env.TRON_KMS_SIGNING_ENABLED === 'true'
+  const managedSigningReady = () => {
+    const renderMode = env.TRON_RENDER_SIGNING_ENABLED === 'true'
+    const kmsMode = env.TRON_KMS_SIGNING_ENABLED === 'true'
+    if (renderMode === kmsMode || typeof kmsSigner?.signPreparedTransaction !== 'function') return false
     try {
-      assertKmsSignerConfiguration({ role: 'owner', env })
-      assertKmsSignerConfiguration({ role: 'sponsor', env })
+      if (renderMode) {
+        const tronWeb = makeTronWeb({ fullHost: mainnetHost(env), headers: rpcHeaders(env) })
+        assertRenderSignerConfiguration({ role: 'owner', env, tronWeb })
+        assertRenderSignerConfiguration({ role: 'sponsor', env, tronWeb })
+      } else {
+        assertKmsSignerConfiguration({ role: 'owner', env })
+        assertKmsSignerConfiguration({ role: 'sponsor', env })
+      }
       return true
     } catch { return false }
   }
-  const signingMode = () => env.TRON_KMS_SIGNING_ENABLED === 'true'
-    ? (kmsSigningReady() ? 'kms-server' : 'kms-unavailable')
+  const signingMode = () => managedSigningRequested()
+    ? (managedSigningReady() ? (env.TRON_RENDER_SIGNING_ENABLED === 'true' ? 'render-server' : 'kms-server') : 'managed-unavailable')
     : 'client-local'
   const rateBuckets = new Map()
   function consumeRateLimit(sessionId, action) {
@@ -792,17 +802,17 @@ export function createOwnerOperationApi({
         }
         const preparedUnsigned = operation.receipt?.unsignedTransaction
         const signedCandidate = input.signedTransaction
-        const kmsSigningRequested = env.TRON_KMS_SIGNING_ENABLED === 'true'
-        const kmsSigningAvailable = kmsSigningRequested && kmsSigningReady()
-        if (kmsSigningRequested && !kmsSigningAvailable) {
-          return reply(res, 503, { success: false, error: 'OWNER_KMS_SIGNER_UNAVAILABLE', retryAllowed: false }, origin)
+        const managedSigningRequestedNow = managedSigningRequested()
+        const managedSigningAvailable = managedSigningRequestedNow && managedSigningReady()
+        if (managedSigningRequestedNow && !managedSigningAvailable) {
+          return reply(res, 503, { success: false, error: 'OWNER_MANAGED_SIGNER_UNAVAILABLE', retryAllowed: false }, origin)
         }
         const clientSignatureValid = signedCandidate && typeof signedCandidate === 'object' && !Array.isArray(signedCandidate)
           && Array.isArray(signedCandidate.signature) && signedCandidate.signature.length === 1
           && /^[0-9a-f]{130}$/i.test(String(signedCandidate.signature[0] || ''))
           && String(signedCandidate.txID || '').toLowerCase() === String(preparedUnsigned?.txID || '').toLowerCase()
           && String(signedCandidate.raw_data_hex || '').toLowerCase() === String(preparedUnsigned?.raw_data_hex || '').toLowerCase()
-        if (!preparedUnsigned || (!kmsSigningAvailable && !clientSignatureValid)) {
+        if (!preparedUnsigned || (!managedSigningAvailable && !clientSignatureValid)) {
           return reply(res, 409, { success: false, error: 'OWNER_SIGNED_TRANSACTION_MISMATCH', retryAllowed: true }, origin)
         }
         let claimed
@@ -857,10 +867,10 @@ export function createOwnerOperationApi({
             verifyOwnerNativeTrxTransferIntent({ tronWeb, transaction: unsigned, ownerAddress, recipientAddress: normalized.args[0], amountSun: normalized.args[1] })
           }
           let signed = signedCandidate
-          if (kmsSigningAvailable) {
+          if (managedSigningAvailable) {
             const kmsResult = await kmsSigner.signPreparedTransaction({ role: 'owner', transaction: unsigned })
             if (kmsResult?.signerAddress !== ownerAddress || !kmsResult?.signedTransaction) {
-              fail('OWNER_KMS_SIGNER_IDENTITY_MISMATCH', 503)
+              fail('OWNER_MANAGED_SIGNER_IDENTITY_MISMATCH', 503)
             }
             signed = kmsResult.signedTransaction
           }
