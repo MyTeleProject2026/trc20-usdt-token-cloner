@@ -341,7 +341,7 @@ export function createServer({ env = process.env, allowedAddress = env.TRON_OWNE
   } : null)
   const ownerWalletAuthApi = createOwnerWalletAuthApi({ env, send })
   const ownerOperationApi = createOwnerOperationApi({
-    env, send, fetchImpl, database: sponsorDatabase || null, kmsSigner,
+    env, send, fetchImpl, database: sponsorDatabase || null, managedSigner,
     authenticateManagedSession: (req, options) => ownerWalletAuthApi.authenticateRequest(req, options),
   })
   const traxDeploymentApi = createTRAXDeploymentApi({
@@ -351,7 +351,7 @@ export function createServer({ env = process.env, allowedAddress = env.TRON_OWNE
   const pendingOwnerAcceptanceApi = createPendingOwnerAcceptanceApi({ env, send, database: sponsorDatabase || null })
   const sponsorWalletAuthApi = createSponsorWalletAuthApi({ env, send })
   const walletSignerAcceptanceApi = createWalletSignerAcceptanceApi({
-    env, send, fetchImpl, managedSigner: kmsSigner,
+    env, send, fetchImpl, managedSigner,
     authenticateOwnerSession: (req, options) => ownerWalletAuthApi.authenticateRequest(req, options),
     authenticateSponsorSession: (req, options) => sponsorWalletAuthApi.authenticateRequest(req, options),
     recordAcceptance: async ({ role, ...details }) => {
@@ -361,7 +361,7 @@ export function createServer({ env = process.env, allowedAddress = env.TRON_OWNE
     },
   })
   const sponsorApi = createSponsorResourceApi({
-    env, allowedAddress, fetchImpl, kmsSigner,
+    env, allowedAddress, fetchImpl, managedSigner,
     ...(sponsorEngine ? { engine: sponsorEngine } : {}),
     ...(sponsorDatabase ? { getDatabase: sponsorDatabase } : {}),
     authenticateManagedSession: (req, options) => sponsorWalletAuthApi.authenticateRequest(req, options),
