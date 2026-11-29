@@ -669,7 +669,6 @@ export default function SponsorWalletManager({ activePage = 'sponsor', onNavigat
     setAuthCsrfToken('')
     setManagedSponsorAddress('')
     setWallet(null)
-    setReplacing(false)
     setSaved(true)
     setSnapshot(null)
     setWalletTransactions([])
