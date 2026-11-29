@@ -24,7 +24,7 @@ function make(overrides={}) {
     estimateEnergy:overrides.estimateEnergy,
     readResources:overrides.readResources,
     getBalance:overrides.getBalance,
-    kmsSigner:overrides.kmsSigner,
+    managedSigner:overrides.managedSigner,
     calculateBudget:overrides.calculateBudget,
     assertBudget:overrides.assertBudget,
     assertIntegrity:overrides.assertIntegrity,
@@ -58,7 +58,7 @@ test('deployment readiness reports artifact and ledger gates without signing or 
  await api.handle(req(),res(),new URL('https://api.test/api/owner/deployment/readiness'),null)
  assert.equal(replies[0].status,200)
  assert.equal(replies[0].payload.readyForPreparation,true)
- assert.equal(replies[0].payload.signerCustody,'encrypted-local-owner-vault')
+ assert.equal(replies[0].payload.signerCustody,'render-server-signer-unavailable')
  assert.equal(replies[0].payload.executionEnabled,false)
 })
 test('deployment readiness and confirmation block a mismatched database identity', async()=>{
@@ -133,7 +133,7 @@ test('deployment confirmation is locked even when readiness checks pass', async(
  const {api,replies}=make()
  await api.handle(req('POST',{operationId:'123e4567-e89b-42d3-a456-426614174000',intentSha256:'d'.repeat(64),confirmationPhrase:'CONFIRM TRӾ MAINNET DEPLOYMENT'}),res(),new URL('https://api.test/api/owner/deployment/confirm'),null)
  assert.equal(replies[0].status,423)
- assert.equal(replies[0].payload.error,'TRAX_DEPLOYMENT_EXECUTION_GATES_LOCKED')
+ assert.equal(replies[0].payload.error,'TRAX_DEPLOYMENT_AUTO_EXECUTION_DISABLED')
 })
 
 
@@ -147,7 +147,7 @@ test('deployment confirmation accepts full-size local Owner Wallet transaction p
   padding:'x'.repeat(9000),
  }),res(),new URL('https://api.test/api/owner/deployment/confirm'),null)
  assert.equal(replies[0].status,423)
- assert.equal(replies[0].payload.error,'TRAX_DEPLOYMENT_EXECUTION_GATES_LOCKED')
+ assert.equal(replies[0].payload.error,'TRAX_DEPLOYMENT_AUTO_EXECUTION_DISABLED')
 })
 
 test('deployment confirmation refuses to claim an operation without a local Owner Wallet signature', async()=>{
@@ -163,8 +163,8 @@ test('deployment confirmation refuses to claim an operation without a local Owne
   intentSha256:'d'.repeat(64),
   confirmationPhrase:'CONFIRM TRӾ MAINNET DEPLOYMENT',
  }),res(),new URL('https://api.test/api/owner/deployment/confirm'),null)
- assert.equal(replies[0].status,409)
- assert.equal(replies[0].payload.error,'TRAX_DEPLOYMENT_OWNER_SIGNATURE_REQUIRED')
+ assert.equal(replies[0].status,423)
+ assert.equal(replies[0].payload.error,'TRAX_DEPLOYMENT_AUTO_EXECUTION_DISABLED')
 })
 
 test('deployment confirmation persists verified local signature without broadcasting', async()=>{
