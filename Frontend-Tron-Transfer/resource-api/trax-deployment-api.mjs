@@ -105,6 +105,7 @@ export function createTRAXDeploymentApi({
   recoverDeployment = recoverMainnetDeployment,
   broadcastDeployment = (client, signed) => client.trx.sendRawTransaction(signed),
   getBalance = getMainnetNativeBalance,
+  kmsSigner = null,
 } = {}) {
   if (typeof send !== 'function' || typeof authenticateManagedSession !== 'function') throw new TypeError('TRӾ deployment API requires response and Owner-session adapters.')
   const makeTronWeb = typeof tronWebFactory === 'function'
@@ -155,7 +156,8 @@ export function createTRAXDeploymentApi({
     if (readinessPath) {
       return send(res, 200, {
         success: true, network: 'TRON Mainnet', ownerAddress: session.address,
-        signerCustody: 'encrypted-local-owner-vault', walletSignatureRequired: true,
+        signerCustody: env.TRON_KMS_SIGNING_ENABLED === 'true' ? 'aws-kms-owner-key' : 'encrypted-local-owner-vault',
+        managedSigningEnabled: env.TRON_KMS_SIGNING_ENABLED === 'true', walletSignatureRequired: true,
         artifact: artifact ? {
           contractName: artifact.contractName, compiler: artifact.compiler,
           sourceSha256: artifact.sourceSha256, creationBytecodeSha256: artifact.creationBytecodeSha256,
@@ -289,10 +291,14 @@ export function createTRAXDeploymentApi({
         return send(res, 400, { error: 'TRAX_DEPLOYMENT_CONFIRMATION_INVALID' }, origin)
       }
       if (!mainnetEnabled()) return send(res, 423, { error: 'TRAX_DEPLOYMENT_EXECUTION_GATES_LOCKED', message: 'Execution requires explicit Mainnet enablement plus verified ledger backup and restore gates.' }, origin)
+      const managedKmsSigning = env.TRON_KMS_SIGNING_ENABLED === 'true'
       const signedCandidate = body.signedTransaction
-      if (!signedCandidate || typeof signedCandidate !== 'object' || Array.isArray(signedCandidate)
+      if (managedKmsSigning && (signedCandidate !== undefined || typeof kmsSigner?.signPreparedTransaction !== 'function')) {
+        return send(res, 503, { error: 'TRAX_DEPLOYMENT_KMS_SIGNER_UNAVAILABLE', message: 'Managed Owner KMS signing is enabled but its server-side signer is unavailable; local-signature fallback is prohibited.' }, origin)
+      }
+      if (!managedKmsSigning && (!signedCandidate || typeof signedCandidate !== 'object' || Array.isArray(signedCandidate)
         || !Array.isArray(signedCandidate.signature) || signedCandidate.signature.length !== 1
-        || !/^[0-9a-f]{130}$/i.test(String(signedCandidate.signature[0] || ''))) {
+        || !/^[0-9a-f]{130}$/i.test(String(signedCandidate.signature[0] || '')))) {
         return send(res, 409, { error: 'TRAX_DEPLOYMENT_OWNER_SIGNATURE_REQUIRED', message: 'Approve the exact prepared deployment with the unlocked encrypted local Owner Wallet first.' }, origin)
       }
       let claimed
@@ -336,7 +342,15 @@ export function createTRAXDeploymentApi({
           || Number(unsigned.raw_data?.expiration || 0) <= Date.now() + 5000
           || Number(unsigned.raw_data?.expiration || 0) > Date.now() + 10 * 60_000) fail('TRAX_DEPLOYMENT_PERSISTED_TRANSACTION_INVALID', 409)
         const predictedAddress = predictAddress(tronWeb, session.address, unsigned.txID)
-        const signed = signedCandidate
+        let signed = signedCandidate
+        if (managedKmsSigning) {
+          const kmsResult = await kmsSigner.signPreparedTransaction({ role: 'owner', transaction: unsigned })
+          if (kmsResult?.signerAddress !== session.address || kmsResult?.signedTransaction?.txID !== unsigned.txID
+            || kmsResult?.signedTransaction?.raw_data_hex !== unsigned.raw_data_hex) {
+            fail('TRAX_DEPLOYMENT_KMS_SIGNER_IDENTITY_OR_TRANSACTION_MISMATCH', 403)
+          }
+          signed = kmsResult.signedTransaction
+        }
         if (!signed || typeof signed !== 'object' || Array.isArray(signed)
           || !Array.isArray(signed.signature) || signed.signature.length !== 1
           || !/^[0-9a-f]{130}$/i.test(String(signed.signature[0] || ''))
