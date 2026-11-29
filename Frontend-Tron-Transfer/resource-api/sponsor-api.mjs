@@ -553,6 +553,8 @@ export function createSponsorResourceApi({
       || path === '/api/sponsor/ledger/bootstrap'
       || path === '/api/sponsor/ledger/release'
       || path === '/api/sponsor/ledger/pause'
+      || path === '/api/sponsor/session/challenge'
+      || path === '/api/sponsor/session/verify'
       || path === '/api/sponsor/intent'
       || path === '/api/sponsor/operations'
       || path === '/api/sponsor/operations/prepare'
