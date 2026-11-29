@@ -73,7 +73,7 @@ function createLoginRateLimiter({ limit = 10, windowMs = 15 * 60_000, maxBuckets
   }
 }
 
-export function createSponsorWalletAuthApi({ env = process.env, database, send, allowedOrigins = ['https://tron-transfer.onrender.com', 'http://localhost:5173', 'http://127.0.0.1:5173'], identityReport }) {
+export function createSponsorWalletAuthApi({ env = process.env, database, send, allowedOrigins = ['https://tron-transfer.onrender.com', 'http://localhost:5173', 'http://127.0.0.1:5173'], identityReport, authenticateApplicationSession = null }) {
   let pool = database || null
   function getPool() {
     if (pool) return pool
@@ -97,7 +97,7 @@ export function createSponsorWalletAuthApi({ env = process.env, database, send, 
     return { csrfToken: secret.csrfToken, expiresInSeconds: SESSION_MS / 1000 }
   }
   async function authenticateOwnerSessionForSponsorEnrollment(req, db) {
-    const ownerToken = cookieValue(req, 'tron_owner_session')
+    const ownerToken = cookieValue(req, 'tron_app_session')
     const tokenHash = hashWalletSessionToken(ownerToken)
     if (!tokenHash) return null
     const result = await db.query(`SELECT s.session_id,s.session_group_id,a.wallet_address,
@@ -151,9 +151,29 @@ export function createSponsorWalletAuthApi({ env = process.env, database, send, 
     // Used only by the in-process Sponsor API. It never exposes the session
     // token or private key; mutating routes require same-origin CSRF proof.
     async authenticateRequest(req, { requireCsrf = false } = {}) {
+      if (typeof authenticateApplicationSession !== 'function') return null
       const db = getPool()
       if (!db) return null
-      try { return await authenticate(req, db, requireCsrf) } catch { return null }
+      try {
+        const applicationSession = await authenticateApplicationSession(req, { requireCsrf })
+        if (!applicationSession?.address || !applicationSession.sessionId) return null
+        const report = identity()
+        if (!report?.identitiesDistinct || !report?.owner?.ready || !report?.sponsor?.ready
+          || report.owner.address !== applicationSession.address
+          || report.sponsor.address === applicationSession.address) return null
+        const enrolled = await db.query(
+          "SELECT wallet_address FROM public.tron_transfer_wallet_accounts WHERE wallet_role='sponsor' AND enabled=true",
+        )
+        const sponsorAddress = String(enrolled.rows?.[0]?.wallet_address || '')
+        if (!sponsorAddress || sponsorAddress !== report.sponsor.address) return null
+        return {
+          address: sponsorAddress,
+          applicationAddress: applicationSession.address,
+          sessionId: applicationSession.sessionId,
+          csrfHash: applicationSession.csrfHash,
+          applicationSession: true,
+        }
+      } catch { return null }
     },
     async handle(req, res, url, origin) {
       if (url.pathname !== '/api/wallet-auth/sponsor' && !url.pathname.startsWith('/api/wallet-auth/sponsor/')) return false
@@ -203,28 +223,25 @@ export function createSponsorWalletAuthApi({ env = process.env, database, send, 
           send(res, 201, { success: true, enrolled: true, role: 'sponsor', address: report.sponsor.address, session }, origin); return true
         }
         if (url.pathname === '/api/wallet-auth/sponsor/login' && req.method === 'POST') {
-          send(res, 403, { success: false, error: 'OWNER_ADMIN_LOGIN_REQUIRED' }, origin); return true
+          send(res, 410, { success: false, error: 'SPONSOR_LOGIN_RETIRED_USE_APPLICATION_LOGIN' }, origin); return true
         }
         if (url.pathname === '/api/wallet-auth/sponsor/session' && req.method === 'GET') {
-          const session = await authenticate(req, db)
-          if (!session) { send(res, 401, { success: false, error: 'SESSION_REQUIRED' }, origin); return true }
-          // Reuse the current readable CSRF proof when it still matches the session;
-          // issue a new proof only when the browser cookie is missing or stale.
-          const existingCsrf = cookieValue(req, CSRF_COOKIE)
-          const csrfMatches = existingCsrf && safeEqual(digest(existingCsrf), session.csrfHash)
-          const csrfToken = csrfMatches ? existingCsrf : randomBytes(32).toString('base64url')
-          if (!csrfMatches) await db.query('UPDATE public.tron_transfer_wallet_sessions SET csrf_hash=$2 WHERE session_id=$1', [session.sessionId, digest(csrfToken)])
-          res.setHeader('set-cookie', 'tron_sponsor_csrf=' + encodeURIComponent(csrfToken) + '; Path=/; Secure; SameSite=None; Max-Age=28800')
-          send(res, 200, { success: true, role: 'sponsor', address: session.address, csrfToken }, origin); return true
+          const session = await this.authenticateRequest(req)
+          const csrfToken = cookieValue(req, 'tron_app_csrf')
+          if (!session || !csrfToken || !safeEqual(digest(csrfToken), session.csrfHash)) {
+            send(res, 401, { success: false, error: 'APPLICATION_SESSION_REQUIRED' }, origin); return true
+          }
+          send(res, 200, {
+            success: true, role: 'sponsor', address: session.address,
+            applicationSession: true, csrfToken,
+          }, origin); return true
         }
         if (url.pathname === '/api/wallet-auth/sponsor/logout' && req.method === 'POST') {
-          const session = await authenticate(req, db, true)
-          if (session) {
-            await db.query('UPDATE public.tron_transfer_wallet_sessions SET revoked_at=now() WHERE session_id=$1', [session.sessionId])
-            await audit(db, 'session_revoked', 'success')
-          }
-          clearSessionCookies(res)
-          send(res, 200, { success: true, loggedOut: true }, origin); return true
+          const session = await this.authenticateRequest(req, { requireCsrf: true })
+          if (!session) { send(res, 401, { success: false, error: 'APPLICATION_SESSION_REQUIRED' }, origin); return true }
+          // A workspace is not an independent authentication boundary. The
+          // application-wide logout endpoint owns session revocation.
+          send(res, 200, { success: true, loggedOut: false, applicationSessionRetained: true }, origin); return true
         }
         if (url.pathname === '/api/wallet-auth/sponsor/sessions' && req.method === 'GET') {
           const session = await authenticate(req, db)
