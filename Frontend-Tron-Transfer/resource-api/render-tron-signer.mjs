@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
 import { SigningKey, computeAddress } from 'ethers'
 import { recoverTronKmsSignature } from './kms-tron-signer.mjs'
 
@@ -73,6 +73,33 @@ export async function createRenderTronSigner({ env = process.env, tronWeb } = {}
     })
   }
 
+  function verifySigningCapability(role) {
+    const config = resolveRenderSignerConfiguration({ role, env, tronWeb })
+    const challenge = randomBytes(32)
+    const digest = createHash('sha256')
+      .update('TRON_TRANSFER_RENDER_SIGNER_ACCEPTANCE:')
+      .update(role)
+      .update(':')
+      .update(config.expectedAddress)
+      .update(':')
+      .update(challenge)
+      .digest('hex')
+    const signature = new SigningKey(config.privateKey).sign('0x' + digest)
+    const recoveredSignature = recoverTronKmsSignature({
+      digest, r: signature.r, s: signature.s,
+      expectedAddress: config.expectedAddress, tronWeb,
+    })
+    if (!/^[0-9a-f]{130}$/i.test(recoveredSignature)) fail('RENDER_SIGNER_SELF_TEST_SIGNATURE_INVALID', 502)
+    return Object.freeze({
+      role,
+      address: config.expectedAddress,
+      digest,
+      signatureRecoveryVerified: true,
+      transactionCreated: false,
+      broadcast: false,
+    })
+  }
+
   async function signPreparedTransaction({ role, transaction } = {}) {
     const config = assertRenderSignerConfiguration({ role, env, tronWeb })
     if (!transaction || typeof transaction !== 'object' || Array.isArray(transaction)
@@ -106,5 +133,5 @@ export async function createRenderTronSigner({ env = process.env, tronWeb } = {}
     })
   }
 
-  return Object.freeze({ signPreparedTransaction, verifyWalletIdentity })
+  return Object.freeze({ signPreparedTransaction, verifyWalletIdentity, verifySigningCapability })
 }
