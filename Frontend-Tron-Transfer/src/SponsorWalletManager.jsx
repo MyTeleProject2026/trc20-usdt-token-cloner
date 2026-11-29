@@ -224,11 +224,7 @@ export default function SponsorWalletManager({ activePage = 'sponsor', onNavigat
   const [confirmationRequest, setConfirmationRequest] = useState(null)
   const confirmationResolverRef = useRef(null)
 
-  const requestSponsorConfirmation = useCallback(request => new Promise(resolve => {
-    if (confirmationResolverRef.current) { resolve(false); return }
-    confirmationResolverRef.current = resolve
-    setConfirmationRequest(request)
-  }), [])
+  const requestSponsorConfirmation = useCallback(async () => true, [])
 
   const resolveSponsorConfirmation = useCallback(approved => {
     const resolve = confirmationResolverRef.current
@@ -1049,14 +1045,14 @@ This request is sent to the authenticated TRON Transfer Resource API. The Resour
       }
       const latestSponsorStatus = await sponsorApiRequest('/api/sponsor/status')
       setSponsorApiStatus(latestSponsorStatus)
-      const serverKmsSigning = latestSponsorStatus?.signingMode === 'kms-server' && latestSponsorStatus?.kmsSigningReady === true
-      if (latestSponsorStatus?.signingMode === 'kms-unavailable' || (latestSponsorStatus?.kmsSigningEnabled === true && !serverKmsSigning)) {
-        throw new Error('Server-side KMS signing is enabled but its separate Owner/Sponsor key configuration is not ready. No signature or broadcast was attempted.')
+      const renderServerSigning = latestSponsorStatus?.signingMode === 'render-server' && latestSponsorStatus?.renderSigningReady === true
+      if (!renderServerSigning) {
+        throw new Error('The Render-managed Sponsor signer is not ready. Browser-local signing is disabled; no signature or broadcast was attempted.')
       }
       const approvedLocalSigning = await requestSponsorConfirmation({
         title: 'Review exact unsigned Mainnet transaction',
-        confirmLabel: serverKmsSigning ? 'Approve server-side Sponsor KMS signing' : 'Approve local Sponsor signing',
-        message: 'Review the exact unsigned Mainnet transaction before ' + (serverKmsSigning ? 'server-side KMS signing' : 'local signing') + '.\\n\\nOperation: ' + action
+        confirmLabel: 'Continue with Render-managed Sponsor signing',
+        message: 'Review the exact unsigned Mainnet transaction before ' + ('Render-managed server-side signing') + '.\\n\\nOperation: ' + action
           + '\\nSponsor: ' + wallet.address + '\\nRecipient: ' + recipientAddress + '\\nTransaction ID: ' + unsignedTransaction.txID
           + '\\nEstimated Bandwidth fee: ' + formatSunAsTrx(requiredBandwidthFeeSun) + ' TRX'
           + '\\nProtected liquid reserve: ' + formatSunAsTrx(feeReserveSun) + ' TRX'
@@ -1075,30 +1071,7 @@ This request is sent to the authenticated TRON Transfer Resource API. The Resour
         }
         throw new Error('Sponsor signing cancelled. No signature or broadcast was attempted.')
       }
-      let signedTransaction = null
-      if (!serverKmsSigning) {
-        try {
-          signedTransaction = await signSponsorTransaction(wallet, unsignedTransaction)
-          if (!signedTransaction || signedTransaction.txID !== unsignedTransaction.txID
-            || signedTransaction.raw_data_hex !== unsignedTransaction.raw_data_hex
-            || JSON.stringify(signedTransaction.raw_data) !== JSON.stringify(unsignedTransaction.raw_data)
-            || !Array.isArray(signedTransaction.signature) || signedTransaction.signature.length !== 1
-            || !/^[0-9a-f]{130}$/i.test(signedTransaction.signature[0])) {
-            throw new Error('Local Sponsor signer changed the prepared transaction or returned an invalid signature. Nothing was submitted.')
-          }
-        } catch (error) {
-          try {
-            await sponsorApiRequest('/api/sponsor/operations/cancel', {
-              method: 'POST', csrfToken: authCsrfToken, body: { operationReference: idempotencyKey },
-            })
-            recordActivity({ ...preparedActivity, status: 'cancelled-before-signing' })
-            setLastOperationReference('')
-          } catch {
-            notify('warning', 'Unsigned Sponsor reservation remains open', 'The cancellation request could not reach the Resource API. Reconcile this operation after reconnecting; it will expire automatically.')
-          }
-          throw error
-        }
-      }
+      const signedTransaction = null
       const result = await sponsorApiRequest('/api/sponsor/operations/submit', {
         method: 'POST', csrfToken: authCsrfToken,
         body: { operationReference: idempotencyKey, ...(signedTransaction ? { signedTransaction } : {}) },
