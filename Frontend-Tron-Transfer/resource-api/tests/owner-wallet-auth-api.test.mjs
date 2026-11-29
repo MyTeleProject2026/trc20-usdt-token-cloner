@@ -25,7 +25,7 @@ function fakeDatabase() {
         state.account = { wallet_address: params[0], password_hash: params[1], password_salt: params[2], password_algorithm: 'scrypt', password_params: JSON.parse(params[3]), enabled: true, failed_attempts: 0 }
         return { rowCount: 1, rows: [] }
       }
-      if (sql.includes('INSERT INTO public.tron_transfer_wallet_sessions')) { state.sessions.push({ session_id: state.sessions.length + 1, wallet_role: params[0], token_hash: params[1], csrf_hash: params[2], session_group_id: params[3] || null, revoked_at: null, expires_at: new Date(Date.now()+8*60*60*1000).toISOString() }); return { rowCount: 1, rows: [] } }
+      if (sql.includes('INSERT INTO public.tron_transfer_wallet_sessions')) { const applicationInsert = sql.includes("VALUES ('owner'"); state.sessions.push({ session_id: state.sessions.length + 1, wallet_role: applicationInsert ? 'owner' : params[0], token_hash: applicationInsert ? params[0] : params[1], csrf_hash: applicationInsert ? params[1] : params[2], session_group_id: applicationInsert ? params[2] : (params[3] || null), revoked_at: null, expires_at: new Date(Date.now()+8*60*60*1000).toISOString() }); return { rowCount: 1, rows: [] } }
       if (sql.includes('SELECT * FROM public.tron_transfer_wallet_accounts')) return { rows: state.account ? [state.account] : [] }
       if (sql.includes('UPDATE public.tron_transfer_wallet_sessions SET revoked_at=now() WHERE session_group_id=$1')) { let count=0; state.sessions.forEach(x=>{if(x.session_group_id===params[0]&&!x.revoked_at){x.revoked_at=new Date();count++}}); return {rowCount:count,rows:[]} }
       if (sql.includes('UPDATE public.tron_transfer_wallet_sessions SET revoked_at=now()')) { state.sessions.forEach(x => { x.revoked_at = new Date() }); return { rowCount: 1, rows: [] } }
@@ -94,15 +94,14 @@ test('Owner session accepts its role-specific CSRF header alongside an independe
   }
   const api = createOwnerWalletAuthApi({ env: {}, database, send() {} })
   const headers = {
-    cookie: 'tron_owner_session=' + secrets.sessionToken + '; tron_sponsor_session=' + 'b'.repeat(64),
+    cookie: 'tron_app_session=' + secrets.sessionToken + '; tron_app_csrf=' + secrets.csrfToken + '; tron_sponsor_session=' + 'b'.repeat(64),
     origin: 'https://tron-transfer.onrender.com',
-    'x-owner-csrf-token': secrets.csrfToken,
-    'x-csrf-token': 'independent-sponsor-csrf-token',
+    'x-csrf-token': secrets.csrfToken,
   }
   const accepted = await api.authenticateRequest({ headers }, { requireCsrf: true })
   assert.equal(accepted.address, address)
   const rejected = await api.authenticateRequest({
-    headers: { ...headers, 'x-owner-csrf-token': undefined },
+    headers: { ...headers, 'x-csrf-token': undefined },
   }, { requireCsrf: true })
   assert.equal(rejected, null)
 })
@@ -165,7 +164,9 @@ test('Owner session verifier rejects the other workspace cookie and enforces its
   assert.equal(otherCookie,null)
   const ownCookie=await api.authenticateRequest({headers:{cookie:'tron_owner_session='+foreignToken}})
   assert.equal(ownCookie,null)
-  assert.equal(queries.length,1)
+  const appCookie=await api.authenticateRequest({headers:{cookie:'tron_app_session='+foreignToken}})
+  assert.equal(appCookie,null)
+  assert.equal(queries.length,2)
   assert.match(queries[0],/wallet_role='owner'/)
 })
 
@@ -244,7 +245,7 @@ test('Owner login rejects an email identifier other than the configured Owner Ad
   assert.equal(db.state.sessions.length, 0)
 })
 
-test('Owner login establishes role-isolated Owner and Sponsor sessions with the same Owner Admin credential', async () => {
+test('Owner login establishes one application session and never issues a Sponsor session or mirrors its password', async () => {
   const db = fakeDatabase()
   const verifier = await hashWalletPassword('Abc123!@')
   db.state.account = { wallet_address: address, password_hash: verifier.passwordHash, password_salt: verifier.passwordSalt, password_algorithm: verifier.passwordAlgorithm, password_params: verifier.passwordParams, enabled: true, failed_attempts: 0 }
@@ -254,15 +255,13 @@ test('Owner login establishes role-isolated Owner and Sponsor sessions with the 
   await api.handle(request('POST', {}, { email: 'trontokenstudio@admin.com', password: 'Abc123!@' }), res, new URL('https://api.test/api/wallet-auth/owner/login'), 'https://tron-transfer.onrender.com')
   assert.equal(res.status, 200)
   const cookies = res.headers['set-cookie']
-  assert.ok(cookies.some(value => value.startsWith('tron_owner_session=')))
-  assert.ok(cookies.some(value => value.startsWith('tron_sponsor_session=')))
-  assert.ok(cookies.some(value => value.startsWith('tron_sponsor_csrf=')))
+  assert.ok(cookies.some(value => value.startsWith('tron_app_session=')))
+  assert.ok(cookies.some(value => value.startsWith('tron_app_csrf=')))
+  assert.ok(cookies.some(value => value.startsWith('tron_owner_session=') && value.includes('Max-Age=0')))
+  assert.ok(cookies.some(value => value.startsWith('tron_sponsor_session=') && value.includes('Max-Age=0')))
   assert.equal(db.state.sessions.filter(row => row.wallet_role === 'owner').length, 1)
-  assert.equal(db.state.sessions.filter(row => row.wallet_role === 'sponsor').length, 1)
-  assert.notEqual(db.state.sessions[0].token_hash, db.state.sessions[1].token_hash, 'production UNIQUE(token_hash) requires independent role tokens')
-  assert.ok(db.state.sessions[0].session_group_id)
-  assert.equal(db.state.sessions[0].session_group_id, db.state.sessions[1].session_group_id, 'Owner and Sponsor sessions must share one revocation group')
-  assert.equal(db.state.sponsorAccount.password_hash, verifier.passwordHash)
+  assert.equal(db.state.sessions.filter(row => row.wallet_role === 'sponsor').length, 0)
+  assert.equal(db.state.sponsorAccount.password_hash, 'old-hash', 'Sponsor account password verifier must remain independent and unused for workspace login')
 })
 
 test('Owner login is rate-limited per validated client IP after ten attempts in fifteen minutes', async () => {
@@ -328,7 +327,7 @@ test('Owner recovery token is one-time, expires server-side, and revokes every s
   assert.equal(JSON.parse(first.body).passwordRecovered,true)
   assert.equal(state.consumed,true)
   assert.ok(state.sessions.every(item=>item.revoked))
-  assert.equal(state.sponsorAccount.password_hash, state.account.password_hash, 'Owner recovery must synchronize the Sponsor verifier')
+  assert.equal(state.sponsorAccount.password_hash, 'old-sponsor-hash', 'Owner recovery must not overwrite the Sponsor account verifier')
   assert.ok(state.audits.some(item=>item[1]==='password_changed' && item[3].includes('one-time-recovery-token')))
 
   const second=response()
@@ -349,31 +348,29 @@ test('Owner password change rotates the current session and revokes all old sess
       if(sql.includes('INSERT INTO public.tron_transfer_wallet_auth_audit')){state.audits.push(params);return {rowCount:1,rows:[]}}
       if(sql.includes('SELECT s.session_id')) return {rows:[{session_id:41,csrf_hash:current.csrfHash,wallet_address:address}]}
       if(sql.includes('UPDATE public.tron_transfer_wallet_sessions SET last_seen_at')) return {rowCount:1,rows:[]}
-      if(sql.includes('UPDATE public.tron_transfer_wallet_accounts SET password_hash=$1,password_salt=$2,password_algorithm=$3')){state.sponsorAccount.password_hash=params[0];state.sponsorAccount.password_salt=params[1];state.sponsorAccount.password_algorithm=params[2];state.sponsorAccount.password_params=JSON.parse(params[3]);return {rowCount:1,rows:[]}}
+      if(sql.includes('UPDATE public.tron_transfer_wallet_accounts SET password_hash=$1,password_salt=$2,password_algorithm=$3')){state.account.password_hash=params[0];state.account.password_salt=params[1];state.account.password_algorithm=params[2];state.account.password_params=JSON.parse(params[3]);return {rowCount:1,rows:[]}}
       if(sql.includes("wallet_role='sponsor' AND enabled=true")) return {rows:[state.sponsorAccount]}
       if(sql.includes('SELECT * FROM public.tron_transfer_wallet_accounts')) return {rows:[state.account]}
       if(sql.includes('UPDATE public.tron_transfer_wallet_accounts')){state.account.password_hash=params[0];state.account.password_salt=params[1];state.account.password_params=JSON.parse(params[2]);return {rowCount:1,rows:[]}}
       if(sql.includes('UPDATE public.tron_transfer_wallet_sessions SET revoked_at=now()')){state.sessions.forEach(item=>{item.revoked_at=new Date()});return {rowCount:2,rows:[]}}
-      if(sql.includes('INSERT INTO public.tron_transfer_wallet_sessions')){state.sessions.push({session_id:42+state.sessions.length-2,wallet_role:params[0],token_hash:params[1],csrf_hash:params[2],revoked_at:null});return {rowCount:1,rows:[]}}
+      if(sql.includes('INSERT INTO public.tron_transfer_wallet_sessions')){state.sessions.push({session_id:42,wallet_role:'owner',token_hash:params[0],csrf_hash:params[1],session_group_id:params[2],revoked_at:null});return {rowCount:1,rows:[]}}
       throw new Error('unexpected-password-change-query: '+sql.slice(0,100))
     }
   }
   const api=createOwnerWalletAuthApi({env:{},database:db,identityReport,send:(res,status,payload)=>{res.writeHead(status);res.end(JSON.stringify(payload))}})
   const res=response()
   await api.handle(request('POST',{
-    cookie:'tron_owner_session='+current.sessionToken+'; tron_owner_csrf='+current.csrfToken,
+    cookie:'tron_app_session='+current.sessionToken+'; tron_app_csrf='+current.csrfToken,
     origin:'https://tron-transfer.onrender.com',
     'x-csrf-token':current.csrfToken,
   },{currentPassword:oldPassword,newPassword:'replacement owner password phrase 456'}),res,new URL('https://api.test/api/wallet-auth/owner/password/change'),'https://tron-transfer.onrender.com')
   assert.equal(res.status,200)
   assert.equal(JSON.parse(res.body).passwordChanged,true)
   assert.ok(state.sessions.filter(item=>item.session_id<42).every(item=>item.revoked_at))
-  const newOwnerSession = state.sessions.find(item=>item.session_id===42)
-  const newSponsorSession = state.sessions.find(item=>item.session_id===43)
-  assert.equal(newOwnerSession.revoked_at,null)
-  assert.equal(newSponsorSession.revoked_at,null)
-  assert.notEqual(newOwnerSession.token_hash,newSponsorSession.token_hash)
-  assert.equal(state.sponsorAccount.password_hash, state.account.password_hash, 'Owner password change must synchronize the Sponsor verifier')
+  const newApplicationSession = state.sessions.find(item=>item.session_id===42)
+  assert.equal(newApplicationSession.revoked_at,null)
+  assert.equal(state.sessions.filter(item=>item.wallet_role==='sponsor').length,0)
+  assert.equal(state.sponsorAccount.password_hash,'old-sponsor-hash','Application password change must not mutate the Sponsor account verifier')
   assert.ok(state.audits.some(item=>item[1]==='password_changed'))
 })
 
@@ -393,7 +390,7 @@ test('Owner status returns a safe database diagnostic code when its query fails'
 })
 
 
-test('Owner Admin logout revokes only the paired Owner and Sponsor sessions for this browser', async () => {
+test('Application logout revokes the application session and leaves unrelated legacy sessions untouched', async () => {
   const db = fakeDatabase()
   const verifier = await hashWalletPassword('Abc123!@')
   db.state.account = { wallet_address: address, password_hash: verifier.passwordHash, password_salt: verifier.passwordSalt, password_algorithm: verifier.passwordAlgorithm, password_params: verifier.passwordParams, enabled: true, failed_attempts: 0 }
@@ -408,14 +405,14 @@ test('Owner Admin logout revokes only the paired Owner and Sponsor sessions for 
   const unrelatedSponsor = { session_id: 91, wallet_role: 'sponsor', token_hash: 'unrelated-sponsor-token', csrf_hash: 'unrelated-sponsor-csrf', session_group_id: null, revoked_at: null }
   db.state.sessions.push(unrelatedOwner, unrelatedSponsor)
   const cookies = login.headers['set-cookie']
-  const ownerCookie = cookies.find(value => value.startsWith('tron_owner_session=')).split(';')[0]
-  const ownerCsrfCookie = cookies.find(value => value.startsWith('tron_owner_csrf=')).split(';')[0]
-  const ownerCsrf = decodeURIComponent(ownerCsrfCookie.slice('tron_owner_csrf='.length))
+  const ownerCookie = cookies.find(value => value.startsWith('tron_app_session=')).split(';')[0]
+  const ownerCsrfCookie = cookies.find(value => value.startsWith('tron_app_csrf=')).split(';')[0]
+  const ownerCsrf = decodeURIComponent(ownerCsrfCookie.slice('tron_app_csrf='.length))
   const logout = response()
-  await api.handle(request('POST', { cookie: ownerCookie + '; ' + ownerCsrfCookie, origin: 'https://tron-transfer.onrender.com', 'x-owner-csrf-token': ownerCsrf }), logout, new URL('https://api.test/api/wallet-auth/owner/logout'), 'https://tron-transfer.onrender.com')
+  await api.handle(request('POST', { cookie: ownerCookie + '; ' + ownerCsrfCookie, origin: 'https://tron-transfer.onrender.com', 'x-csrf-token': ownerCsrf }), logout, new URL('https://api.test/api/wallet-auth/owner/logout'), 'https://tron-transfer.onrender.com')
   assert.equal(logout.status, 200)
   assert.ok(ownerSession.revoked_at)
-  assert.ok(sponsorSession.revoked_at)
+  assert.equal(sponsorSession, undefined)
   assert.equal(unrelatedOwner.revoked_at, null)
   assert.equal(unrelatedSponsor.revoked_at, null)
 })
