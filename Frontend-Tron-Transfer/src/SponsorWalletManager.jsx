@@ -262,7 +262,8 @@ export default function SponsorWalletManager({ activePage = 'sponsor', onNavigat
     let active = true
     const restore = async () => {
       try {
-        const [ownerSession, sponsorSession] = await Promise.all([ownerAuth.session(), sponsorAuth.session()])
+        const ownerSession = await ownerAuth.session()
+        const sponsorSession = await sponsorAuth.session()
         if (!active || !ownerSession?.success || !sponsorSession?.success
           || !ADDRESS_PATTERN.test(String(ownerSession.address || ''))
           || !ADDRESS_PATTERN.test(String(sponsorSession.address || ''))
