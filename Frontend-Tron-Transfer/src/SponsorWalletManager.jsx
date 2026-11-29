@@ -178,7 +178,6 @@ export default function SponsorWalletManager({ activePage = 'sponsor', onNavigat
   const [wallet, setWallet] = useState(null)
   const [managedSponsorAddress, setManagedSponsorAddress] = useState('')
   const [sponsorEnrollmentToken, setAuthInitialPassword] = useState('')
-  const [sponsorSessions, setSponsorSessions] = useState([])
   const [authCsrfToken, setAuthCsrfToken] = useState('')
   const [ownerAdminCsrfToken, setOwnerAdminCsrfToken] = useState('')
   const refreshCooldownUntil = useRef(0)
@@ -462,32 +461,6 @@ export default function SponsorWalletManager({ activePage = 'sponsor', onNavigat
     } finally { setBusy(false) }
   }
 
-  async function refreshSponsorSessions() {
-    if (!wallet?.address) return
-    const result = await sponsorAuth.sessions()
-    setSponsorSessions(Array.isArray(result.sessions) ? result.sessions : [])
-  }
-
-  async function revokeSponsorSession(sessionId) {
-    setBusy(true)
-    try { const result = await sponsorAuth.revokeSession(sessionId); await refreshSponsorSessions(); notify('success', 'application session updated', result.revoked ? 'The selected Sponsor session was revoked.' : 'The selected session was already inactive.') }
-    catch (error) { notify('error', 'Session revocation failed', error instanceof Error ? error.message : 'Could not revoke the selected session.') }
-    finally { setBusy(false) }
-  }
-
-  async function revokeOtherSponsorSessions() {
-    setBusy(true)
-    try { const result = await sponsorAuth.revokeOtherSessions(); await refreshSponsorSessions(); notify('success', 'Other Sponsor sessions revoked', String(result.revokedCount || 0) + ' other session(s) were revoked.') }
-    catch (error) { notify('error', 'Session revocation failed', error instanceof Error ? error.message : 'Could not revoke other sessions.') }
-    finally { setBusy(false) }
-  }
-
-  useEffect(() => {
-    if (!wallet?.address || !workspaceActive) { setSponsorSessions([]); return undefined }
-    let active = true
-    void sponsorAuth.sessions().then(result => { if (active) setSponsorSessions(Array.isArray(result.sessions) ? result.sessions : []) }).catch(() => { if (active) setSponsorSessions([]) })
-    return () => { active = false }
-  }, [wallet?.address, workspaceActive, sponsorAuth])
   useEffect(() => {
     const reloadTargets = () => {
       setEnergyTarget(readSavedTarget('energy', '1278524'))
@@ -1093,19 +1066,6 @@ export default function SponsorWalletManager({ activePage = 'sponsor', onNavigat
         {snapshot?.resourceReadSource && <p className="sponsor-muted">Resource data source: {snapshot.resourceReadSource === 'resource-api' ? 'TRON Transfer Resource API' : 'Direct TronWeb fallback'}{snapshot.resourceRpcProviders ? ' · ' + Object.values(snapshot.resourceRpcProviders).join(' / ') : ''}</p>}
         {snapshot?.checkedAt && <p className="sponsor-muted">Last live check: {new Date(snapshot.checkedAt).toLocaleString()}</p>}
         {lastTx && <p className="sponsor-tx-link">Last transaction: <a href={`https://tronscan.org/#/transaction/${lastTx}`} target="_blank" rel="noreferrer">{lastTx}</a></p>}
-      </section>}
-
-      {activePage === "sponsor-assets" && wallet && <section className="sponsor-card sponsor-account-security">
-        <details>
-          <summary><ShieldCheck size={17}/> Sponsor account security and active sessions</summary>
-          <p className="sponsor-muted">This workspace uses the same application password and session as Owner Admin. Change it from the application security page.</p>
-          <div className="sponsor-session-heading"><div><b>Active application sessions</b><p className="sponsor-muted">Session tokens are never displayed. Password changes revoke all previous sessions.</p></div><button type="button" className="sponsor-secondary" disabled={busy} onClick={()=>void refreshSponsorSessions()}>Refresh sessions</button></div>
-          <div className="sponsor-session-list">
-            {sponsorSessions.length===0 && <p className="sponsor-muted">No active application sessions were returned.</p>}
-            {sponsorSessions.map(session=><article key={session.session_id} className="sponsor-session-row"><div><b>{session.current?'This browser':'Other application session'}</b><small>Session #{session.session_id} · Last active {session.last_seen_at?new Date(session.last_seen_at).toLocaleString():'Unknown'}</small></div>{!session.current&&<button type="button" className="sponsor-secondary" disabled={busy} onClick={()=>void revokeSponsorSession(session.session_id)}>Revoke</button>}</article>)}
-          </div>
-          <button type="button" className="sponsor-secondary" disabled={busy||sponsorSessions.filter(session=>!session.current).length===0} onClick={()=>void revokeOtherSponsorSessions()}>Revoke all other application sessions</button>
-        </details>
       </section>}
 
       {activePage === "sponsor-resources" && <section id="sponsor-resources" className="sponsor-card">
