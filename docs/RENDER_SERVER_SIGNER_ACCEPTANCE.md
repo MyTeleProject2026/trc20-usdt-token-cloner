@@ -37,7 +37,7 @@ After deploying the source, authenticate using the corresponding role session an
 - `GET /api/wallet-auth/owner/signer-identity`
 - `GET /api/wallet-auth/sponsor/signer-identity`
 
-Each route independently derives the relevant wallet address, compares it with the configured/enrolled role identity, and records a `signer_acceptance_verified` success event through the existing Owner or Sponsor wallet-auth audit adapter in Neon. The endpoint fails closed if the audit cannot be durably recorded.
+Each route requires the corresponding authenticated role session and role-specific CSRF header (`x-owner-csrf-token` for Owner, `x-csrf-token` for Sponsor). It independently derives the relevant wallet address, compares it with the configured/enrolled role identity, and records a `signer_acceptance_verified` success event through the existing Owner or Sponsor wallet-auth audit adapter in Neon. Checks are rate-limited per role session, and the endpoint fails closed if the audit cannot be durably recorded.
 
 The response contains only the public role, address, verification time and explicit `transactionSigned: false` / `broadcast: false` indicators. It never returns the private key, signature, or key bytes.
 
