@@ -150,15 +150,15 @@ export function createOwnerWalletAuthApi({ env = process.env, database, send, al
   return {
     // Persist only the public identity and session metadata for a successful
     // sign-only check. Never store the message, signature, nonce, or key material.
-    async recordSignerAcceptance({ address, sessionId, verifiedAt, source = 'local-wallet-signature', verificationType = 'local-wallet-sign-message', signatureRecoveryVerified = false, signingTestDigest = '' }) {
+    async recordSignerAcceptance({ address, sessionId, verifiedAt, source = 'render-server-synthetic-digest', verificationType = 'render-server-signing-capability', signatureRecoveryVerified = false, signingTestDigest = '' }) {
       const db = getPool()
       if (!db || !address || sessionId == null) return false
       await audit(db, 'signer_acceptance_verified', 'success', {
         address: String(address),
         sessionId: String(sessionId),
         verifiedAt: String(verifiedAt || new Date().toISOString()),
-        source: String(source || 'local-wallet-signature').slice(0, 64),
-        verificationType: String(verificationType || 'local-wallet-sign-message').slice(0, 80),
+        source: String(source || 'render-server-synthetic-digest').slice(0, 64),
+        verificationType: String(verificationType || 'render-server-signing-capability').slice(0, 80),
         signatureRecoveryVerified: signatureRecoveryVerified === true,
         signingTestDigest: /^[0-9a-f]{64}$/i.test(String(signingTestDigest || '')) ? String(signingTestDigest).toLowerCase() : null,
       })
