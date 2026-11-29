@@ -281,7 +281,6 @@ export function createTRAXDeploymentApi({
         success: true,
         deployment: publicRow,
         unsignedTransaction: row.state === 'prepared' ? row.unsigned_transaction : null,
-        broadcastApproval: row.state === 'signed' ? { required: true, transactionId: row.transaction_id, confirmationPhrase: 'BROADCAST TRӾ MAINNET ' + String(row.transaction_id || '').slice(0, 12).toUpperCase() } : null,
         recovery: { available: false, automaticRebroadcast: false },
       }, origin)
     }
