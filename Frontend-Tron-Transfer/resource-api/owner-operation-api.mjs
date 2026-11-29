@@ -481,7 +481,7 @@ async function preflight(tronWeb, transaction, ownerAddress, contractAddress, { 
 }
 
 export function createOwnerOperationApi({
-  env = process.env, send, authenticateManagedSession, database = null, managedSigner = null,
+  env = process.env, send, authenticateManagedSession, database = null, managedSigner = null, managedSignerReadyOverride = null,
   fetchImpl = fetch, tronWebFactory = null,
   prepareTransaction = buildUnsigned, preflightTransaction = preflight,
   verifyContractState = verifyContract,
@@ -565,6 +565,7 @@ export function createOwnerOperationApi({
   const reply = (res, status, payload, origin) => { send(res, status, payload, origin); return true }
   const managedSigningRequested = () => env.TRON_RENDER_SIGNING_ENABLED === 'true'
   const managedSigningReady = () => {
+    if (typeof managedSignerReadyOverride === 'function') return managedSignerReadyOverride() === true
     if (!managedSigningRequested() || typeof managedSigner?.signPreparedTransaction !== 'function') return false
     try {
       const tronWeb = makeTronWeb({ fullHost: mainnetHost(env), headers: rpcHeaders(env) })
