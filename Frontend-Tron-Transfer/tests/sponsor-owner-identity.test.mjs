@@ -13,7 +13,7 @@ test('Sponsor workspace derives Owner routing from public Mainnet status and use
   assert.match(manager, /setOwnerAddress\(configuredOwnerAddress\)/)
   assert.match(manager, /ownerAuth\.session\(\)/)
   assert.match(manager, /sponsorAuth\.session\(\)/)
-  assert.match(manager, /shared application session authenticates both workspaces/)
+  assert.match(manager, /Restore Sponsor workspace access from the shared application session/)
   assert.match(manager, /guarded Sponsor ledger administration/)
   assert.doesNotMatch(manager, /independent Sponsor session|sign in to Sponsor|Sponsor account password/)
   assert.doesNotMatch(manager, /const OWNER_ADDRESS\s*=/)
