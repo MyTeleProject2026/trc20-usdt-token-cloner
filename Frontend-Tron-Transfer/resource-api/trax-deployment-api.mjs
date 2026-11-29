@@ -158,9 +158,9 @@ export function createTRAXDeploymentApi({
       return send(res, 200, {
         success: true, network: 'TRON Mainnet', ownerAddress: session.address,
         signerCustody: env.TRON_RENDER_SIGNING_ENABLED === 'true' ? 'render-owner-server-secret'
-          : env.TRON_KMS_SIGNING_ENABLED === 'true' ? 'aws-kms-owner-key' : 'encrypted-local-owner-vault',
-        managedSigningEnabled: env.TRON_RENDER_SIGNING_ENABLED === 'true' || env.TRON_KMS_SIGNING_ENABLED === 'true',
-        walletSignatureRequired: env.TRON_RENDER_SIGNING_ENABLED !== 'true' && env.TRON_KMS_SIGNING_ENABLED !== 'true',
+          : 'render-signer-required',
+        managedSigningEnabled: env.TRON_RENDER_SIGNING_ENABLED === 'true',
+        walletSignatureRequired: false,
         artifact: artifact ? {
           contractName: artifact.contractName, compiler: artifact.compiler,
           sourceSha256: artifact.sourceSha256, creationBytecodeSha256: artifact.creationBytecodeSha256,
@@ -307,7 +307,7 @@ export function createTRAXDeploymentApi({
         }
       } catch { managedSignerReady = false }
       if (managedServerSigning && (!managedSignerReady || signedCandidate !== undefined)) {
-        return send(res, 503, { error: renderSigning ? 'TRAX_DEPLOYMENT_RENDER_SIGNER_UNAVAILABLE' : 'TRAX_DEPLOYMENT_KMS_SIGNER_UNAVAILABLE', message: 'The configured Render Owner signer is unavailable; local-signature fallback is prohibited.' }, origin)
+        return send(res, 503, { error: 'TRAX_DEPLOYMENT_RENDER_SIGNER_UNAVAILABLE', message: 'The configured Render Owner signer is unavailable; local-signature fallback is prohibited.' }, origin)
       }
       if (!managedServerSigning || !managedSignerReady || signedCandidate !== undefined) {
         return send(res, 503, { error: 'TRAX_DEPLOYMENT_RENDER_SIGNER_REQUIRED', message: 'Only the isolated Render Owner signer is supported. Browser-supplied signatures and local-wallet fallback are disabled.' }, origin)
