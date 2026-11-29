@@ -636,6 +636,7 @@ export function createSponsorResourceApi({
           renderSigningReady: env.TRON_RENDER_SIGNING_ENABLED === 'true' && managedStatus.ready,
           signingMode: managedStatus.signingMode,
           transactionExecutionAvailable: managedStatus.ready && localSignerReady && readiness.clientSigningAvailable === true && readiness.enabled === true && readiness.broadcastAvailable === true && ownerWalletEnrolled && sponsorWalletEnrolled && ownerSignerAcceptanceVerified && sponsorSignerAcceptanceVerified && databaseReady && databaseIdentityMatches && !sponsorWritesPaused && Boolean(sessionSecret(env)) && ownerAddressMatches && sponsorIndependent && ledgerDurabilityVerified && env.SPONSOR_WRITES_RELEASE_ENABLED === 'true',
+          automaticExecutionAvailable: env.TRON_MANAGED_AUTO_EXECUTION_ENABLED === 'true' && managedStatus.ready && localSignerReady && readiness.clientSigningAvailable === true && readiness.enabled === true && readiness.broadcastAvailable === true && ownerWalletEnrolled && sponsorWalletEnrolled && ownerSignerAcceptanceVerified && sponsorSignerAcceptanceVerified && databaseReady && databaseIdentityMatches && !sponsorWritesPaused && Boolean(sessionSecret(env)) && ownerAddressMatches && sponsorIndependent && ledgerDurabilityVerified && env.SPONSOR_WRITES_RELEASE_ENABLED === 'true',
           feePolicy: readiness.feePolicy,
           stakingPolicy: readiness.stakingPolicy,
           ownerTopupPolicy: readiness.ownerTopupPolicy,
@@ -977,7 +978,7 @@ export function createSponsorResourceApi({
       try { body = await readBody(req) } catch (error) { return reply(res, error.status || 400, { success: false, error: error.message }, origin) }
       const intent = intents.get(body.intentId)
       if (!intent || intent.expiresAt <= now() || intent.sponsorAddress !== session.address) return reply(res, 409, { success: false, error: 'intent-expired-or-already-used', retryAllowed: false }, origin)
-      if (body.confirmPhrase !== CONFIRMATION) return reply(res, 400, { success: false, error: 'explicit-operation-confirmation-required' }, origin)
+      if (env.TRON_MANAGED_AUTO_EXECUTION_ENABLED !== 'true' || body.autoExecute !== true) return reply(res, 423, { success: false, error: 'managed-automatic-execution-disabled' }, origin)
       intents.delete(body.intentId)
       const db = getDatabase()
       if (!db) return reply(res, 503, { success: false, error: 'durable-idempotency-storage-required' }, origin)
@@ -1072,6 +1073,7 @@ export function createSponsorResourceApi({
       if (!rateLimit(req, 'submit', 3)) return reply(res, 429, { success: false, error: 'rate-limited' }, origin)
       let body
       try { body = await readBody(req, 64_000) } catch (error) { return reply(res, error.status || 400, { success: false, error: error.message }, origin) }
+      if (env.TRON_MANAGED_AUTO_EXECUTION_ENABLED !== 'true' || body.autoExecute !== true) return reply(res, 423, { success: false, error: 'managed-automatic-execution-disabled' }, origin)
       if (managedSigningAvailable && body.signedTransaction !== undefined) return reply(res, 400, { success: false, error: 'sponsor-managed-signer-does-not-accept-client-signature' }, origin)
       if (!IDEMPOTENCY.test(String(body.operationReference || ''))
         || (!managedSigningAvailable && (!body.signedTransaction || typeof body.signedTransaction !== 'object'))) {
