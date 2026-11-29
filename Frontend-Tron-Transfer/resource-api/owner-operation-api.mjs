@@ -807,6 +807,9 @@ export function createOwnerOperationApi({
         if (managedSigningRequestedNow && !managedSigningAvailable) {
           return reply(res, 503, { success: false, error: env.TRON_RENDER_SIGNING_ENABLED === 'true' ? 'OWNER_RENDER_SIGNER_UNAVAILABLE' : 'OWNER_KMS_SIGNER_UNAVAILABLE', retryAllowed: false }, origin)
         }
+        if (managedSigningAvailable && signedCandidate !== undefined) {
+          return reply(res, 400, { success: false, error: 'OWNER_MANAGED_SIGNER_DOES_NOT_ACCEPT_CLIENT_SIGNATURE', retryAllowed: false }, origin)
+        }
         const clientSignatureValid = signedCandidate && typeof signedCandidate === 'object' && !Array.isArray(signedCandidate)
           && Array.isArray(signedCandidate.signature) && signedCandidate.signature.length === 1
           && /^[0-9a-f]{130}$/i.test(String(signedCandidate.signature[0] || ''))
