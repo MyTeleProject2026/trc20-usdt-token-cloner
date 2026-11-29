@@ -48,6 +48,7 @@ test('Sponsor workspace validates the shared Owner application cookie and maps t
   const secrets = createWalletSessionSecrets()
   const database = fakeDatabase({
     session_id: 7,
+    session_owner_address: ownerAddress,
     csrf_hash: secrets.csrfHash,
     session_group_id: 'shared-application-session',
     owner_address: ownerAddress,
@@ -68,6 +69,7 @@ test('Sponsor workspace requires the shared application CSRF token for writes', 
   const secrets = createWalletSessionSecrets()
   const database = fakeDatabase({
     session_id: 8,
+    session_owner_address: ownerAddress,
     csrf_hash: secrets.csrfHash,
     session_group_id: 'shared-application-session',
     owner_address: ownerAddress,
@@ -109,6 +111,7 @@ test('Sponsor workspace logout does not revoke or clear the shared application s
   const secrets = createWalletSessionSecrets()
   const database = fakeDatabase({
     session_id: 9,
+    session_owner_address: ownerAddress,
     csrf_hash: secrets.csrfHash,
     session_group_id: 'shared-application-session',
     owner_address: ownerAddress,
