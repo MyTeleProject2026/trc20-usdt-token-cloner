@@ -271,11 +271,7 @@ export default function SponsorWalletManager({ activePage = 'sponsor', onNavigat
 
   useEffect(() => () => { if (toastTimer.current) window.clearTimeout(toastTimer.current) }, [])
 
-  useEffect(() => {
-    if (sharedOwnerPassword && !vaultSaved) window.dispatchEvent(new Event('tron-transfer:sponsor-device-ready'))
-
-  // Restore the paired Sponsor role using its own non-exportable device key.
-  // The Owner password is used only once to enroll an older Sponsor vault.
+  // Restore Sponsor workspace access from the shared application session.
   useEffect(() => {
     let active = true
     const restore = async () => {
@@ -1158,7 +1154,7 @@ This request is sent to the authenticated TRON Transfer Resource API. The Resour
           : <p className="sponsor-muted">The Sponsor identity is enrolled. Sign in once through the application login to restore this workspace. No local wallet import or unlock is required.</p>}
       <p className="sponsor-security-note"><ShieldCheck/> Owner and Sponsor private keys remain separate Render backend secrets. This application session holds only the application session; Neon stores session, ledger and audit records, never private keys.</p>
     </section>}
-    {!wallet && activePage !== 'sponsor' && <section className="sponsor-card sponsor-page-locked"><div className="sponsor-card-heading"><LockKeyhole/><div><h3>Sponsor Wallet is locked</h3><p>Unlock the Sponsor Wallet from Overview to access its live data and existing operations.</p></div></div><button type="button" className="sponsor-primary" onClick={() => onNavigate('sponsor')}>Open Sponsor Overview</button></section>}
+    {!wallet && activePage !== 'sponsor' && <section className="sponsor-card sponsor-page-locked"><div className="sponsor-card-heading"><ShieldCheck/><div><h3>Sponsor workspace requires application login</h3><p>Sign in once to the application to access both workspaces.</p></div></div><button type="button" className="sponsor-primary" onClick={() => onNavigate('sponsor')}>Open Sponsor Overview</button></section>}
     {wallet && <div className="sponsor-dashboard">
       {activePage === "sponsor-assets" && <section id="sponsor-assets" className="sponsor-card sponsor-wallet-summary">
         <div className="sponsor-card-heading"><Wallet/><div><h3>Sponsor Wallet Overview</h3><p>{wallet.address}</p></div></div>
