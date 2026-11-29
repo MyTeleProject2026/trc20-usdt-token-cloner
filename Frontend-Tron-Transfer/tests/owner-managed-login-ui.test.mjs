@@ -44,7 +44,7 @@ test('Owner account security manages the single application password and session
   const ui = await read('OwnerAccountSecurity.jsx')
   assert.ok(ui.includes('auth.recoverPassword(recoveryToken.trim(), recoveryPassword)'))
   assert.ok(ui.includes('One-time Owner recovery token') || ui.includes('One-time application recovery token'))
-  assert.ok(ui.includes('all previous Owner sessions were revoked') || ui.includes('all application sessions were revoked'))
+  assert.ok(ui.includes('all previous application sessions were revoked') || ui.includes('all application sessions were revoked'))
   assert.doesNotMatch(ui, /Sponsor password|Sponsor session password|privateKey|mnemonic/i)
 })
 
