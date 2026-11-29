@@ -163,6 +163,7 @@ export default function App() {
   function acceptOwnerWallet(ownerWallet) {
     setWallet(ownerWallet)
     setOwnerAdminPassword(String(ownerWallet.ownerAdminPassword || ''))
+    window.dispatchEvent(new Event('tron-transfer:owner-login-complete'))
     setOwnerAccessOpen(false)
     setWalletError('')
     setWalletNotice('Owner application session authenticated and the encrypted local Owner Wallet is unlocked. Every transaction still requires explicit confirmation.')
@@ -237,7 +238,7 @@ export default function App() {
       <main id="trax-workspace-main" className="trax-admin-content" tabIndex={-1}>
         {(walletError || walletNotice) && <div className={walletError ? 'trax-shell-alert error' : 'trax-shell-alert'} role={walletError ? 'alert' : 'status'}><AlertTriangle size={16}/><span>{walletError || walletNotice}</span><button onClick={() => {setWalletError('');setWalletNotice('')}} aria-label="Dismiss">×</button></div>}
         {sponsorWorkspace
-          ? <SponsorWorkspaceErrorBoundary activePage={activePage} onNavigate={setActivePage}><SponsorWalletManager activePage={activePage} onNavigate={setActivePage} workspaceActive ownerAdminPassword={ownerAdminPassword}/></SponsorWorkspaceErrorBoundary>
+          ? <SponsorWorkspaceErrorBoundary activePage={activePage} onNavigate={setActivePage}><SponsorWalletManager activePage={activePage} onNavigate={setActivePage} onRequestOwnerLogin={connectWallet} workspaceActive ownerAdminPassword={ownerAdminPassword}/></SponsorWorkspaceErrorBoundary>
           : <OwnerWorkspaceErrorBoundary activePage={activePage} onNavigate={setActivePage}>{activePage === 'home' ? <AetheriaMcpMesh wallet={wallet} onNavigate={setActivePage} compact/> : activePage === 'monitor' ? <AetheriaMcpMesh wallet={wallet} onNavigate={setActivePage}/> : activePage === 'profile' ? <OwnerAccountSecurity wallet={wallet} onConnect={connectWallet}/> : <TRXMainnetPanel wallet={wallet} onConnect={connectWallet} activePage={activePage === 'assets' ? 'portfolio' : activePage} onNavigate={setActivePage}/>}</OwnerWorkspaceErrorBoundary>}
       </main>
       {ownerAccessOpen && <OwnerWalletAccess onUnlock={acceptOwnerWallet} onClose={() => setOwnerAccessOpen(false)}/>}

@@ -6,7 +6,7 @@ import {
   saveSponsorDeviceWallet, unlockSponsorDeviceWallet, hasSponsorDeviceWallet, removeSponsorDeviceWallet,
 } from './sponsor-wallet-vault.mjs'
 import { planSponsorResourceProvisioning } from './sponsor-resource-planner.mjs'
-import { createManagedWalletAuthClient, OWNER_ADMIN_LOGIN_EMAIL } from './managed-wallet-auth-client.mjs'
+import { createManagedWalletAuthClient } from './managed-wallet-auth-client.mjs'
 import { runLocalSignerAcceptance } from './lib/local-signer-acceptance.mjs'
 import './sponsor-wallet.css'
 import WalletDepositPanel from './WalletDepositPanel.jsx'
@@ -179,7 +179,7 @@ function CenterToast({ toast, onClose }) {
   </div>
 }
 
-export default function SponsorWalletManager({ activePage = 'sponsor', onNavigate = () => {}, workspaceActive = true, ownerAdminPassword: sharedOwnerPassword = '' }) {
+export default function SponsorWalletManager({ activePage = 'sponsor', onNavigate = () => {}, onRequestOwnerLogin = () => {}, workspaceActive = true, ownerAdminPassword: sharedOwnerPassword = '' }) {
   const [wallet, setWallet] = useState(null)
   const [managedSponsorAddress, setManagedSponsorAddress] = useState('')
   const [vaultSaved, setVaultSaved] = useState(() => hasSavedSponsorWallet())
@@ -192,13 +192,7 @@ export default function SponsorWalletManager({ activePage = 'sponsor', onNavigat
   const [unlockPassword, setUnlockPassword] = useState('')
   const [legacyVaultPassword, setLegacyVaultPassword] = useState('')
   const [vaultMigrationRequired, setVaultMigrationRequired] = useState(false)
-  const [authPassword, setAuthPassword] = useState('')
   const [authInitialPassword, setAuthInitialPassword] = useState('')
-  const [authConfirmPassword, setAuthConfirmPassword] = useState('')
-  const [authEnrollmentToken, setAuthEnrollmentToken] = useState('')
-  const [authRecoveryMode, setAuthRecoveryMode] = useState(false)
-  const [authRecoveryToken, setAuthRecoveryToken] = useState('')
-  const [authRecoveryConfirmPassword, setAuthRecoveryConfirmPassword] = useState('')
   const [sponsorSessions, setSponsorSessions] = useState([])
   const [currentSponsorPassword, setCurrentSponsorPassword] = useState('')
   const [newSponsorPassword, setNewSponsorPassword] = useState('')
@@ -352,7 +346,12 @@ export default function SponsorWalletManager({ activePage = 'sponsor', onNavigat
     void restore()
     const onOwnerRefresh = () => { autoRestoreBlocked.current = false; void restore() }
     window.addEventListener('tron-transfer:owner-session-refreshed', onOwnerRefresh)
-    return () => { active = false; window.removeEventListener('tron-transfer:owner-session-refreshed', onOwnerRefresh) }
+    window.addEventListener('tron-transfer:owner-login-complete', onOwnerRefresh)
+    return () => {
+      active = false
+      window.removeEventListener('tron-transfer:owner-session-refreshed', onOwnerRefresh)
+      window.removeEventListener('tron-transfer:owner-login-complete', onOwnerRefresh)
+    }
   }, [sharedOwnerPassword, vaultSaved, wallet, ownerAuth, sponsorAuth, notify, recordSecurityEvent])
 
   useEffect(() => {
@@ -513,21 +512,18 @@ export default function SponsorWalletManager({ activePage = 'sponsor', onNavigat
   }
 
   async function enrollSponsorWallet() {
-    if (busy || authPassword.length < 8 || authInitialPassword.length < 12 || authConfirmPassword !== authPassword) return
+    if (busy || String(sharedOwnerPassword || '').length < 8 || authInitialPassword.length < 12) return
     setBusy(true)
     try {
-      // Refresh public identity immediately before one-time enrollment. The
-      // initial authorization and new password are sent only to the role-specific API;
-      // the Sponsor private key is imported later into the local vault.
+      // One-time bootstrap only: the Owner Admin session already exists and
+      // its password verifier is shared with the independent Sponsor role.
       const status = await sponsorApiRequest('/api/sponsor/status')
       const configuredSponsor = typeof status?.sponsorAddress === 'string' ? status.sponsorAddress : ''
       const configuredOwner = typeof status?.ownerAddress === 'string' ? status.ownerAddress : ''
-      if (!ADDRESS_PATTERN.test(configuredSponsor) || !ADDRESS_PATTERN.test(configuredOwner) || configuredSponsor === configuredOwner) {
-        throw new Error('OWNER_SPONSOR_IDENTITY_SEPARATION_REQUIRED')
-      }
-      const ownerLogin = await ownerAuth.login(authPassword, OWNER_ADMIN_LOGIN_EMAIL)
-      if (!ADDRESS_PATTERN.test(String(ownerLogin.address || ''))) throw new Error('OWNER_ADMIN_AUTHENTICATION_FAILED')
-      const result = await sponsorAuth.enroll(authPassword, '', authInitialPassword)
+      if (!ADDRESS_PATTERN.test(configuredSponsor) || !ADDRESS_PATTERN.test(configuredOwner) || configuredSponsor === configuredOwner) throw new Error('OWNER_SPONSOR_IDENTITY_SEPARATION_REQUIRED')
+      const ownerSession = await ownerAuth.session()
+      if (!ownerSession?.success || ownerSession.address !== configuredOwner) throw new Error('OWNER_ADMIN_SESSION_REQUIRED')
+      const result = await sponsorAuth.enroll(sharedOwnerPassword, '', authInitialPassword)
       const session = await sponsorAuth.session()
       if (result?.address !== configuredSponsor || session?.address !== configuredSponsor) {
         await sponsorAuth.logout().catch(() => {})
@@ -539,54 +535,13 @@ export default function SponsorWalletManager({ activePage = 'sponsor', onNavigat
       setReplacing(false)
       setWallet(null)
       setAuthCsrfToken(session.csrfToken || '')
-      setAuthPassword('')
       setAuthInitialPassword('')
-      setAuthConfirmPassword('')
-      setAuthEnrollmentToken('')
       setSnapshot(null)
-      notify('success', 'Sponsor account enrolled', 'The independent Sponsor account is enrolled. Import the matching existing Sponsor wallet into its encrypted local vault.')
+      recordSecurityEvent(session.address, 'Sponsor role enrolled', 'The existing Sponsor identity was enrolled under the authenticated Owner Admin session.')
+      notify('success', 'Sponsor role enrolled', 'The Sponsor role is now paired with the single Owner Admin login. Import its existing private key into its independent encrypted local vault.')
     } catch (error) {
       notify('error', 'Sponsor enrollment failed', error instanceof Error ? error.message : 'Could not enroll the Sponsor account.')
     } finally { setBusy(false) }
-  }
-
-  async function loginSponsorWallet() {
-    if (busy || authPassword.length < 8) return
-    setBusy(true)
-    try {
-      const ownerLogin = await ownerAuth.login(authPassword, OWNER_ADMIN_LOGIN_EMAIL)
-      if (!ADDRESS_PATTERN.test(String(ownerLogin.address || ''))) throw new Error('OWNER_ADMIN_AUTHENTICATION_FAILED')
-      const session = await sponsorAuth.session()
-      if (!session?.address) throw new Error('Sponsor password session did not return the enrolled Mainnet address.')
-      if (!ownerAddress) throw new Error('The configured Owner Mainnet address is not available yet. Refresh Sponsor status and try again; Owner login is not required.')
-      if (session.address === ownerAddress) throw new Error('The Sponsor wallet must be a different Mainnet address from the configured Owner wallet.')
-      setManagedSponsorAddress(session.address)
-      setVaultSaved(hasSavedSponsorWallet())
-      setReplacing(false)
-      setWallet(null)
-      setAuthCsrfToken(session.csrfToken || '')
-      setAuthPassword('')
-      setSnapshot(null)
-      setWalletTransactions([])
-      setWalletTransactionsAvailable(false)
-      setWalletTokenTransfers([])
-      setWalletTokenTransfersAvailable(false)
-      recordSecurityEvent(session.address, 'Shared Owner Admin session opened', 'The Owner Admin login established the independent Sponsor-role session.')
-      notify('success', 'Sponsor workspace authorized', 'The same Owner Admin password authorizes both workspaces. Unlock the independent Sponsor wallet.')
-    } catch (error) {
-      notify('error', 'Sponsor login failed', error instanceof Error ? error.message : 'Could not authenticate the Sponsor account.')
-    } finally { setBusy(false) }
-  }
-
-  async function recoverSponsorPassword() {
-    if (busy || authPassword.length < 8 || authPassword !== authRecoveryConfirmPassword || authRecoveryToken.trim().length < 32) return
-    setBusy(true)
-    try {
-      await ownerAuth.recoverPassword(authRecoveryToken.trim(), authPassword)
-      setAuthPassword(''); setAuthRecoveryToken(''); setAuthRecoveryConfirmPassword(''); setAuthRecoveryMode(false)
-      notify('success', 'Sponsor password recovered', 'All previous Sponsor sessions were revoked. Sign in using the new password.')
-    } catch (error) { notify('error', 'Sponsor password recovery failed', error instanceof Error ? error.message : 'Could not recover the Sponsor account.') }
-    finally { setBusy(false) }
   }
 
   async function refreshSponsorSessions() {
@@ -930,9 +885,6 @@ export default function SponsorWalletManager({ activePage = 'sponsor', onNavigat
     setOwnerAdminReady(false)
     setOwnerAdminCsrfToken('')
     setAuthCsrfToken('')
-    setAuthPassword('')
-    setAuthRecoveryToken('')
-    setAuthRecoveryConfirmPassword('')
     setCurrentSponsorPassword('')
     setNewSponsorPassword('')
     setConfirmSponsorPassword('')
@@ -973,9 +925,6 @@ export default function SponsorWalletManager({ activePage = 'sponsor', onNavigat
   useEffect(() => {
     if (workspaceActive) return
     // Workspace navigation is not logout: retain paired sessions and unlocked signers in memory.
-    setAuthPassword('')
-    setAuthRecoveryToken('')
-    setAuthRecoveryConfirmPassword('')
     setCurrentSponsorPassword('')
     setNewSponsorPassword('')
     setConfirmSponsorPassword('')
@@ -1454,21 +1403,21 @@ This request is sent to the authenticated TRON Transfer Resource API. The Resour
     </section>}
 
     {activePage === 'sponsor' && !wallet && !managedSponsorAddress && <section className="sponsor-card sponsor-unlock-card">
-      <div className="sponsor-card-heading"><LockKeyhole/><div><h3>Sponsor Workspace</h3><p>Owner Admin sign-in establishes the paired Sponsor role session automatically. No separate Sponsor login is needed.</p></div></div>
-      {saved === null ? <p className="sponsor-warning">Sponsor enrollment status could not be verified. Refresh the Sponsor workspace before entering credentials.</p> : saved === false ? <>
-        <label className="sponsor-field">Existing Sponsor password<input type="password" value={authInitialPassword} onChange={event => setAuthInitialPassword(event.target.value)} autoComplete="current-password" minLength={12}/></label>
-        <label className="sponsor-field">New Sponsor account password<input type="password" value={authPassword} onChange={event => setAuthPassword(event.target.value)} autoComplete="new-password" minLength={8}/><small>Minimum 8 characters. This password protects application access; it is separate from the local wallet-vault password.</small></label>
-        <label className="sponsor-field">Confirm new Sponsor password<input type="password" value={authConfirmPassword} onChange={event => setAuthConfirmPassword(event.target.value)} autoComplete="new-password" minLength={8}/></label>
-        <div className="sponsor-actions"><button type="button" className="sponsor-primary" disabled={busy || authPassword.length < 8 || authInitialPassword.length < 12 || authConfirmPassword !== authPassword} onClick={() => void enrollSponsorWallet()}>{busy ? 'Creating…' : 'Create Sponsor account'}</button></div>
+      <div className="sponsor-card-heading"><LockKeyhole/><div><h3>Sponsor Workspace</h3><p>One Owner Admin sign-in authorizes both workspaces and establishes the paired Sponsor role session.</p></div></div>
+      {saved === null ? <p className="sponsor-warning">Sponsor enrollment status could not be verified. Refresh the Sponsor workspace before proceeding.</p> : saved === false ? <>
+        <p className="sponsor-muted">The existing Sponsor identity needs one-time enrollment. This is a setup control, not a second login. Authenticate once through Owner Admin first.</p>
+        {!sharedOwnerPassword
+          ? <div className="sponsor-actions"><button type="button" className="sponsor-primary" disabled={busy} onClick={onRequestOwnerLogin}>Sign in with Owner Admin</button></div>
+          : <>
+            <label className="sponsor-field">One-time Sponsor enrollment secret<input type="password" value={authInitialPassword} onChange={event => setAuthInitialPassword(event.target.value)} autoComplete="off" minLength={12}/><small>Used only to bootstrap the already-configured Sponsor role. It is not a Sponsor login password and is not requested for normal access.</small></label>
+            <div className="sponsor-actions"><button type="button" className="sponsor-primary" disabled={busy || authInitialPassword.length < 12} onClick={() => void enrollSponsorWallet()}>{busy ? 'Enrolling…' : 'Enroll existing Sponsor role'}</button></div>
+          </>}
       </> : <>
-        {authRecoveryMode && <label className="sponsor-field">One-time Owner Admin recovery token<input type="password" value={authRecoveryToken} onChange={event => setAuthRecoveryToken(event.target.value)} autoComplete="off"/></label>}
-        <label className="sponsor-field">{authRecoveryMode ? 'New Owner Admin password' : 'Sponsor account password'}<input type="password" value={authPassword} onChange={event => setAuthPassword(event.target.value)} autoComplete={authRecoveryMode ? 'new-password' : 'current-password'} minLength={8}/><small>{authRecoveryMode ? 'Use the new password you want to set. Recovery tokens are single-use and expire after 30 minutes.' : 'This is the same Owner Admin password used by the Owner workspace; the independent Sponsor private key remains in its local encrypted vault.'}</small></label>
-        {authRecoveryMode && <label className="sponsor-field">Confirm new Sponsor password<input type="password" value={authRecoveryConfirmPassword} onChange={event => setAuthRecoveryConfirmPassword(event.target.value)} autoComplete="new-password" minLength={8}/></label>}
-        <div className="sponsor-actions"><button type="button" className="sponsor-primary" disabled={busy || authPassword.length < 8 || (authRecoveryMode && (authRecoveryToken.length < 32 || authRecoveryConfirmPassword !== authPassword))} onClick={() => void (authRecoveryMode ? recoverSponsorPassword() : loginSponsorWallet())}>{busy ? 'Working…' : authRecoveryMode ? 'Recover Owner Admin password' : 'Login to Sponsor Workspace'}</button>{!authRecoveryMode && <button type="button" className="sponsor-secondary" disabled={busy} onClick={() => {setAuthRecoveryMode(true);setAuthPassword('');setAuthRecoveryToken('');setAuthRecoveryConfirmPassword('')}}>Recover password</button>}{authRecoveryMode && <button type="button" className="sponsor-secondary" disabled={busy} onClick={() => {setAuthRecoveryMode(false);setAuthPassword('');setAuthRecoveryToken('');setAuthRecoveryConfirmPassword('')}}>Back to Owner Admin login</button>}</div>
+        <p className="sponsor-muted">The Sponsor role is enrolled. Sign in once through Owner Admin; the paired Sponsor session and its separate local signer will be restored automatically on this browser.</p>
+        <div className="sponsor-actions"><button type="button" className="sponsor-primary" disabled={busy} onClick={onRequestOwnerLogin}>Open Owner Admin sign-in</button></div>
       </>}
-      <p className="sponsor-security-note"><ShieldCheck/> Owner Admin is the single application sign-in. Owner and Sponsor private keys remain separate and encrypted locally; neither is sent to the Resource API.</p>
+      <p className="sponsor-security-note"><ShieldCheck/> One Owner Admin login authorizes the application. Owner and Sponsor wallet identities, encrypted local keys, session cookies, CSRF proofs and transaction roles remain separate. Each transaction still requires its own review and explicit confirmation.</p>
     </section>}
-    
     {activePage === 'sponsor' && managedSponsorAddress && !wallet && (!vaultSaved || replacing) && <section className="sponsor-card">
       <div className="sponsor-card-heading"><Wallet/><div><h3>Import existing Sponsor Wallet</h3><p>Import only the existing Sponsor account that matches the authenticated Sponsor address. No Create Wallet flow.</p></div></div>
       <p className="sponsor-muted">Authenticated Sponsor address: <b>{managedSponsorAddress}</b></p>

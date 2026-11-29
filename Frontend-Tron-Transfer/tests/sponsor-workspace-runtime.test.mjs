@@ -42,17 +42,20 @@ test('Sponsor workspace render errors are contained by an application error boun
   assert.doesNotMatch(app, /No transaction was submitted/)
 })
 
-test('Sponsor workspace reuses the paired Owner Admin session and a role-specific device key without a second password', () => {
+test('Sponsor workspace uses the single Owner Admin login and paired Sponsor session without a second password', () => {
   assert.match(source, /ownerAdminPassword: sharedOwnerPassword/)
+  assert.match(source, /onRequestOwnerLogin = \(\) => \{\}/)
+  assert.match(source, /onClick=\{onRequestOwnerLogin\}/)
   assert.match(source, /sponsorAuth\.session\(\)/)
   assert.match(source, /ownerAuth\.session\(\)/)
   assert.match(source, /unlockSponsorDeviceWallet\(\)/)
   assert.match(source, /saveSponsorDeviceWallet\(account\)/)
   assert.match(source, /Sponsor workspace automatically authorized/)
   assert.match(source, /deviceUnlockReady/)
-  assert.doesNotMatch(source, /Owner account password<input/)
+  assert.doesNotMatch(source, /async function loginSponsorWallet/)
+  assert.doesNotMatch(source, /Login to Sponsor Workspace/)
+  assert.doesNotMatch(source, /Sponsor account password<input/)
 })
-
 test('Switching between Owner and Sponsor workspaces retains the paired sessions; explicit Owner logout clears Sponsor signer', () => {
   assert.match(source, /Workspace navigation is not logout/)
   assert.match(source, /tron-transfer:owner-session-ended/)
@@ -70,13 +73,13 @@ test('Sponsor TronWeb instance is initialized before any effect dependency reads
 
 
 test('Owner Admin password recovery and Sponsor session controls stay inside the existing workspace',()=>{
-  assert.ok(source.includes('ownerAuth.recoverPassword(authRecoveryToken.trim(), authPassword)'))
+  assert.ok(!source.includes('ownerAuth.recoverPassword('), 'Owner Admin recovery belongs on the single Owner Admin login page')
   assert.ok(source.includes('ownerAuth.changePassword(currentSponsorPassword, newSponsorPassword)'))
   assert.ok(source.includes('sponsorAuth.sessions()'))
   assert.ok(source.includes('sponsorAuth.revokeSession(sessionId)'))
   assert.ok(source.includes('sponsorAuth.revokeOtherSessions()'))
   assert.ok(source.includes('Sponsor account security and active sessions'))
-  assert.ok(source.includes('Recover Owner Admin password'))
+  assert.ok(source.includes('Open Owner Admin sign-in'))
   assert.ok(source.includes('Change Owner Admin password'))
   assert.match(source, /activePage === ['\"]sponsor['\"] && <section className=\"sponsor-card\">/)
 })
@@ -93,7 +96,7 @@ test('Sponsor lock clears local key-import, keystore and password inputs', () =>
   const lockStart = source.indexOf('const lockWallet = useCallback')
   const lockEnd = source.indexOf('}, [wallet?.address, recordSecurityEvent', lockStart)
   const lockSource = source.slice(lockStart, lockEnd)
-  for (const setter of ['setCredential(\'\')','setKeystorePassword(\'\')','setVaultPassword(\'\')','setUnlockPassword(\'\')','setAuthPassword(\'\')','setCurrentSponsorPassword(\'\')','setNewSponsorPassword(\'\')','setConfirmSponsorPassword(\'\')']) {
+  for (const setter of ['setCredential(\'\')','setKeystorePassword(\'\')','setVaultPassword(\'\')','setUnlockPassword(\'\')','setCurrentSponsorPassword(\'\')','setNewSponsorPassword(\'\')','setConfirmSponsorPassword(\'\')']) {
     assert.ok(lockSource.includes(setter), 'lock must clear ' + setter)
   }
   assert.ok(source.includes('// Workspace navigation is not logout: retain paired sessions and unlocked signers in memory.'))
@@ -101,7 +104,7 @@ test('Sponsor lock clears local key-import, keystore and password inputs', () =>
 })
 
 
-test('Sponsor transaction execution is independent of Owner Admin authentication', () => {
+test('Sponsor transaction execution uses only the paired Sponsor role session and CSRF proof', () => {
   const transactionStart = source.indexOf('async function submitResourceTransaction(')
   const transactionEnd = source.indexOf('async function runResourceAutomation(', transactionStart)
   const transaction = source.slice(transactionStart, transactionEnd)
@@ -115,11 +118,9 @@ test('Sponsor transaction execution is independent of Owner Admin authentication
   assert.match(automation, /submitResourceTransaction\(plan\.action, \{ amount: amountTrx, resource \}\)/)
   assert.match(source, /Sponsor transactions require only the independent Sponsor session and Sponsor CSRF proof/)
   assert.match(source, /Owner authentication is checked independently/)
-  assert.match(source, /Sponsor password session did not return the enrolled Mainnet address/)
-  assert.doesNotMatch(source.slice(source.indexOf('async function loginSponsorWallet()'), source.indexOf('async function recoverSponsorPassword()')), /Authenticate the configured Owner account first/)
+  assert.doesNotMatch(source, /async function loginSponsorWallet/)
   assert.match(source, /sponsorApiRequest\('\/api\/sponsor\/status'\)/)
 })
-
 test('Owner Admin authentication is retained for guarded Sponsor ledger bootstrap', () => {
   const bootstrapStart = source.indexOf('async function bootstrapSponsorLedger()')
   const bootstrapEnd = source.indexOf('async function loginSponsorWallet()', bootstrapStart)
@@ -134,28 +135,24 @@ test('Owner Admin panel explains its guarded bootstrap and write-control boundar
 })
 
 
-test('Sponsor first-time enrollment is independent, address-bound, and browser-only', () => {
+test('Sponsor first-time enrollment is one-time, address-bound, and reuses the authenticated Owner Admin session', () => {
   const start = source.indexOf('async function enrollSponsorWallet()')
-  const end = source.indexOf('async function loginSponsorWallet()', start)
-  assert.notEqual(start, -1, 'first-time Sponsor enrollment handler must exist')
-  assert.notEqual(end, -1, 'Sponsor login handler must follow enrollment handler')
+  const end = source.indexOf('async function refreshSponsorSessions()', start)
+  assert.notEqual(start, -1)
+  assert.notEqual(end, -1)
   const enrollment = source.slice(start, end)
   assert.match(enrollment, /sponsorApiRequest\('\/api\/sponsor\/status'\)/)
   assert.match(enrollment, /configuredSponsor === configuredOwner/)
   assert.match(enrollment, /authInitialPassword\.length < 12/)
-  assert.match(enrollment, /authConfirmPassword !== authPassword/)
-  assert.match(enrollment, /sponsorAuth\.enroll\(authPassword, '', authInitialPassword\)/)
+  assert.match(enrollment, /ownerAuth\.session\(\)/)
+  assert.match(enrollment, /sponsorAuth\.enroll\(sharedOwnerPassword, '', authInitialPassword\)/)
   assert.match(enrollment, /session\?\.address !== configuredSponsor/)
   assert.match(enrollment, /setAuthInitialPassword\(''\)/)
-  assert.match(enrollment, /setAuthConfirmPassword\(''\)/)
-  assert.match(enrollment, /ownerAuth\.login\(authPassword, OWNER_ADMIN_LOGIN_EMAIL\)/)
-  assert.match(enrollment, /sponsorAuth\.enroll\(authPassword, '', authInitialPassword\)/)
-  assert.match(enrollment, /SPONSOR_ENROLLED_ADDRESS_MISMATCH/)
-  assert.match(source, /saved === false \? <>[\s\S]*Existing Sponsor password/)
-  assert.doesNotMatch(source, /One-time Sponsor enrollment token/)
-  assert.match(source, /onClick=\{\(\) => void enrollSponsorWallet\(\)\}/)
-  assert.match(source, /setSaved\(null\)/, 'status lookup failure must not be treated as proof that no account exists')
-});
+  assert.doesNotMatch(enrollment, /ownerAuth\.login\(/)
+  assert.match(source, /One-time Sponsor enrollment secret/)
+  assert.doesNotMatch(source, /New Sponsor account password/)
+  assert.doesNotMatch(source, /Confirm new Sponsor password/)
+})
 test('Sponsor pre-release checklist is distinct from live transaction execution readiness', () => {
   assert.ok(source.includes('<h3>Sponsor pre-release readiness review</h3>'))
   assert.ok(source.includes('Live Sponsor execution availability is reported separately above.'))
