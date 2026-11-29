@@ -157,6 +157,7 @@ export function createTRAXDeploymentApi({
     if (readinessPath) {
       return send(res, 200, {
         success: true, network: 'TRON Mainnet', ownerAddress: session.address,
+        executionEnabled: mainnetEnabled(),
         signerCustody: env.TRON_RENDER_SIGNING_ENABLED === 'true' ? 'render-owner-server-secret'
           : 'render-server-signer-unavailable',
         managedSigningEnabled: env.TRON_RENDER_SIGNING_ENABLED === 'true' && env.TRON_KMS_SIGNING_ENABLED !== 'true',
@@ -549,7 +550,9 @@ export function createTRAXDeploymentApi({
         preflight: { estimate, resources: resource, ownerBalanceSun: balanceSun, budget },
         confirmationPhrase: 'CONFIRM TRӾ MAINNET DEPLOYMENT',
         operationId: inserted.rows[0].operation_id,
-        message: 'Unsigned deployment transaction and exact artifact fingerprints are durably recorded. No signature or broadcast was requested.',
+        executionEnabled: mainnetEnabled(),
+        automaticExecutionEnabled: env.TRON_MANAGED_AUTO_EXECUTION_ENABLED === 'true' && env.TRON_RENDER_SIGNING_ENABLED === 'true' && env.TRON_KMS_SIGNING_ENABLED !== 'true' && typeof managedSigner?.signPreparedTransaction === 'function',
+        message: 'Unsigned deployment transaction and exact artifact fingerprints are durably recorded. The guarded backend execution route will sign and broadcast automatically only when all execution gates are enabled.',
       }, origin)
     } catch (error) {
       const status = Number.isInteger(error?.status) ? error.status : 503
