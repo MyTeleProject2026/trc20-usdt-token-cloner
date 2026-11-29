@@ -193,12 +193,15 @@ export function sponsorDatabaseTargetIdentityInfo(env = process.env) {
 }
 
 export function databaseTargetIdentityMatches(env = process.env) {
-  const info = sponsorDatabaseTargetIdentityInfo(env)
+  // Compare the actual Sponsor runtime URL, not the approved direct Owner
+  // Admin URL. The runtime selector normalizes Neon pooler hostnames so the
+  // direct and pooled forms resolve to the same logical database identity.
+  const runtime = sponsorDatabaseConnectionInfo(env)
   const expected = String(env.OWNER_ADMIN_EXPECTED_DATABASE_IDENTITY_SHA256 || '').trim().toLowerCase()
-  return info.configured === true
+  return runtime.configured === true
     && /^[a-f0-9]{64}$/.test(expected)
-    && typeof info.identityFingerprint === 'string'
-    && info.identityFingerprint.toLowerCase() === expected
+    && typeof runtime.identityFingerprint === 'string'
+    && runtime.identityFingerprint.toLowerCase() === expected
 }
 
 function getPool(env) {
