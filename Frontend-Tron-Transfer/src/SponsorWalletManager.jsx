@@ -177,7 +177,7 @@ function CenterToast({ toast, onClose }) {
 export default function SponsorWalletManager({ activePage = 'sponsor', onNavigate = () => {}, onRequestOwnerLogin = () => {}, onLogout = () => {}, workspaceActive = true }) {
   const [wallet, setWallet] = useState(null)
   const [managedSponsorAddress, setManagedSponsorAddress] = useState('')
-  const [sponsorEnrollmentToken, setAuthInitialPassword] = useState('')
+  const [sponsorEnrollmentToken, setSponsorEnrollmentToken] = useState('')
   const [authCsrfToken, setAuthCsrfToken] = useState('')
   const [ownerAdminCsrfToken, setOwnerAdminCsrfToken] = useState('')
   const refreshCooldownUntil = useRef(0)
@@ -452,7 +452,7 @@ export default function SponsorWalletManager({ activePage = 'sponsor', onNavigat
       setManagedSponsorAddress(session.address)
       setWallet({ address: session.address, managedSession: true, signerType: 'render-server-managed' })
       setAuthCsrfToken(session.csrfToken || '')
-      setAuthInitialPassword('')
+      setSponsorEnrollmentToken('')
       setSnapshot(null)
       recordSecurityEvent(session.address, 'Sponsor role enrolled', 'The existing Sponsor identity was enrolled under the authenticated Owner Admin session.')
       notify('success', 'Sponsor workspace enrolled', 'The Sponsor identity is now available through the same application session. Its private key remains exclusively in Render backend secrets.')
@@ -1043,7 +1043,7 @@ export default function SponsorWalletManager({ activePage = 'sponsor', onNavigat
         : saved === false
           ? <>
               <p className="sponsor-muted">The configured Sponsor identity needs one-time enrollment. This is an identity setup token, not a second password or recurring workspace login.</p>
-              <label className="sponsor-field">One-time Sponsor enrollment token<input type="password" value={sponsorEnrollmentToken} onChange={event => setAuthInitialPassword(event.target.value)} autoComplete="off" minLength={32}/></label>
+              <label className="sponsor-field">One-time Sponsor enrollment token<input type="password" value={sponsorEnrollmentToken} onChange={event => setSponsorEnrollmentToken(event.target.value)} autoComplete="off" minLength={32}/></label>
               <div className="sponsor-actions"><button type="button" className="sponsor-primary" disabled={busy || sponsorEnrollmentToken.trim().length < 32} onClick={() => void enrollSponsorWallet()}>{busy ? 'Enrolling…' : 'Enroll configured Sponsor identity'}</button></div>
             </>
           : <p className="sponsor-muted">The Sponsor identity is enrolled. Sign in once through the application login to restore this workspace. No local wallet import or unlock is required.</p>}
