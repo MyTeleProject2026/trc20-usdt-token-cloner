@@ -780,9 +780,11 @@ export function createOwnerOperationApi({
         const intentHash = String(operation.intent_sha256 || '').trim().toLowerCase()
         const automaticExecution = env.TRON_MANAGED_AUTO_EXECUTION_ENABLED === 'true'
           && input.autoExecute === true && managedSigningReady()
-        if ((!automaticExecution && input.confirmationPhrase !== CONFIRMATION_PHRASE)
-          || String(input.intentSha256 || '').toLowerCase() !== intentHash) {
-          return reply(res, 400, { success: false, error: 'OWNER_OPERATION_EXPLICIT_CONFIRMATION_MISMATCH', retryAllowed: false }, origin)
+        if (!automaticExecution) {
+          return reply(res, 423, { success: false, error: 'OWNER_MANAGED_AUTO_EXECUTION_DISABLED', executionEnabled: false, retryAllowed: false }, origin)
+        }
+        if (String(input.intentSha256 || '').toLowerCase() !== intentHash) {
+          return reply(res, 400, { success: false, error: 'OWNER_OPERATION_INTENT_HASH_MISMATCH', retryAllowed: false }, origin)
         }
         if (operation.intent?.ownerAddress !== String(env.TRON_OWNER_ADDRESS || '')
           || operation.intent?.contractAddress !== operation.contract_address
