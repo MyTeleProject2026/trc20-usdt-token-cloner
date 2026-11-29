@@ -752,7 +752,8 @@ export function createOwnerOperationApi({
           intentSha256: String(record.intent_sha256 || '').trim(),
           transactionExpiresAt: transaction.raw_data?.expiration || null,
           unsignedTransaction: transaction,
-          walletSignatureRequired: signingMode() === 'client-local', signingMode: signingMode(), executionEnabled: executionGateEnabled(env),
+          walletSignatureRequired: false, signingMode: signingMode(), executionEnabled: executionGateEnabled(env),
+          automaticExecutionEnabled: env.TRON_MANAGED_AUTO_EXECUTION_ENABLED === 'true' && managedSigningReady(),
           note: executionGateEnabled(env)
             ? 'Review the exact intent and submit a separate confirmation to sign and broadcast.'
             : 'Prepared for review only. Signing and broadcasting remain disabled until the execution and verified-ledger gates are enabled.',
@@ -777,7 +778,10 @@ export function createOwnerOperationApi({
           return reply(res, 409, { success: false, error: 'OWNER_OPERATION_NOT_AWAITING_CONFIRMATION', state: operation.state, retryAllowed: false }, origin)
         }
         const intentHash = String(operation.intent_sha256 || '').trim().toLowerCase()
-        if (input.confirmationPhrase !== CONFIRMATION_PHRASE || String(input.intentSha256 || '').toLowerCase() !== intentHash) {
+        const automaticExecution = env.TRON_MANAGED_AUTO_EXECUTION_ENABLED === 'true'
+          && input.autoExecute === true && managedSigningReady()
+        if ((!automaticExecution && input.confirmationPhrase !== CONFIRMATION_PHRASE)
+          || String(input.intentSha256 || '').toLowerCase() !== intentHash) {
           return reply(res, 400, { success: false, error: 'OWNER_OPERATION_EXPLICIT_CONFIRMATION_MISMATCH', retryAllowed: false }, origin)
         }
         if (operation.intent?.ownerAddress !== String(env.TRON_OWNER_ADDRESS || '')
