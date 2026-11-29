@@ -855,7 +855,7 @@ test('invalid resource combinations cannot create Sponsor intents', async () => 
 
 
 test('Sponsor operation intent uses the shared application session without requiring Owner Admin privileges', async () => {
-  const { api } = setup({ , authenticateOwnerAdminSession: null })
+  const { api } = setup({ authenticateOwnerAdminSession: null })
   const token = await authenticated(api)
   const body = {
     operation: 'topup', resource: 'TRX', amountSun: '1000000',
@@ -896,7 +896,7 @@ test('Sponsor transaction preparation fails closed until ledger durability, back
 })
 
 test('Sponsor transaction readiness does not depend on Owner Admin session availability', async () => {
-  const { api } = setup({ , authenticateOwnerAdminSession: null })
+  const { api } = setup({ authenticateOwnerAdminSession: null })
   const status = await call(api, 'GET', '/api/sponsor/status')
   assert.equal(status.payload.ownerAdminSessionRequired, false)
   assert.equal(status.payload.ownerAdminSessionConfiguredForLedgerBootstrap, false)
