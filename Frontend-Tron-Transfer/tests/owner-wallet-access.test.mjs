@@ -1,66 +1,44 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
+import { fileURLToPath } from 'node:url'
+import { dirname, resolve } from 'node:path'
 
-const app = await readFile(new URL('../src/App.jsx', import.meta.url), 'utf8')
-const access = await readFile(new URL('../src/OwnerWalletAccess.jsx', import.meta.url), 'utf8')
-const panel = await readFile(new URL('../src/TRXMainnetPanel.jsx', import.meta.url), 'utf8')
-const sidebar = await readFile(new URL('../src/TRAXSidebar.jsx', import.meta.url), 'utf8')
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '../src')
+const read = path => readFile(resolve(root, path), 'utf8')
 
-test('Owner Admin combines a managed application session with the independent encrypted local Owner vault', () => {
-  assert.ok(app.includes("import OwnerWalletAccess from './OwnerWalletAccess.jsx'"))
-  assert.ok(app.includes("createManagedWalletAuthClient({ role: 'owner' })"))
-  assert.ok(app.includes('ownerAuthClient.session()'))
-  assert.ok(!app.includes('TNj5wv4bC5bYTrYWBLPmcxUPRRdx9GRVwp'))
-  assert.ok(app.includes("session.role === 'owner'"))
-  assert.ok(!app.includes('tronlink-provider.mjs'))
-  assert.ok(app.includes('ownerAuthClient.logout()'))
-  assert.ok(access.includes("createManagedWalletAuthClient({ role: 'owner' })"))
-  assert.ok(access.includes('status.ownerAddress'))
-  assert.ok(access.includes('expectedOwnerAddress'))
-  assert.ok(!access.includes('EXPECTED_OWNER_ADDRESS'))
-  assert.ok(!access.includes('TNj5wv4bC5bYTrYWBLPmcxUPRRdx9GRVwp'))
-  assert.ok(access.includes('ownerAuth.login(authPassword, loginEmail)'))
-  assert.ok(access.includes('ownerAuth.enroll(authPassword, enrollmentToken.trim(), initialAuthPassword)'))
-  assert.ok(access.includes('Existing Owner password'))
-  assert.ok(access.includes('Confirm new Owner password'))
-  assert.ok(access.includes('initialAuthPassword.length < 12'))
-  assert.doesNotMatch(access, /One-time Owner enrollment token/)
-  assert.ok(access.includes('deriveOwnerAccount({ mode, value: credential, secretPassword: keystorePassword })'))
-  assert.ok(access.includes('saveOwnerWalletVault(account, localVaultPassword)'))
-  assert.ok(access.includes('saveOwnerDeviceWallet(account)'))
-  assert.ok(access.includes('unlockOwnerDeviceWallet()'))
-  assert.ok(access.includes('unlockOwnerWalletVault(unlockPassword)'))
-  assert.ok(access.includes("signerType: 'encrypted-local-owner-vault'"))
-  assert.ok(access.includes('tronWeb.trx?.sign'))
-  assert.ok(access.includes('no TronLink connection required'))
-  assert.doesNotMatch(access, /requestTronLinkConnection|discoverTronLinkProvider/)
+test('Owner application authentication does not import or unlock a browser wallet private key', async () => {
+  const source = await read('OwnerWalletAccess.jsx')
+  assert.match(source, /createManagedWalletAuthClient\(\{ role: 'owner' \}\)/)
+  assert.match(source, /Sign in to application/)
+  assert.match(source, /single application password/i)
+  assert.doesNotMatch(source, /privateKey|unlockOwnerWallet|owner-wallet-vault|signMessageV2|trx\.sign/)
 })
 
-test('TRӾ writes use the guarded backend operation API and local Owner signing while production gates remain authoritative', () => {
-  assert.ok(panel.includes("wallet?.signerType === 'encrypted-local-owner-vault'"))
-  assert.ok(panel.includes("typeof wallet?.tronWeb?.trx?.sign === 'function'"))
-  assert.ok(panel.includes("apiRequest('/api/owner/operations/prepare'"))
-  assert.ok(panel.includes("'/confirm'"))
-  assert.ok(panel.includes('pendingOperation.executionEnabled'))
-  assert.ok(panel.includes('Execution remains disabled'))
-  assert.ok(panel.includes('disabled={!walletReady || busy'))
-  assert.ok(panel.includes('signer.trx.sign(pendingOperation.unsignedTransaction)'))
-  assert.ok(panel.includes('signer.trx.sign(deploymentOperation.unsignedTransaction)'))
-  assert.doesNotMatch(panel, /requestTronLinkConnection|sendAndVerifyContractCall|deployContractWithOwnerSigner|sendRawTransaction/)
+test('one application session is restored and shared with the Sponsor workspace', async () => {
+  const app = await read('App.jsx')
+  const sponsor = await read('SponsorWalletManager.jsx')
+  assert.match(app, /restoreApplicationSession/)
+  assert.match(app, /APPLICATION SESSION ACTIVE/)
+  assert.match(sponsor, /ownerAuth\.session\(\)/)
+  assert.match(sponsor, /sponsorAuth\.session\(\)/)
+  assert.match(sponsor, /onLogout/)
+  assert.doesNotMatch(sponsor, /sharedOwnerPassword|Sponsor private key|unlockSponsorWalletVault|signSponsorTransaction/)
 })
 
-test('Owner sidebar describes the local vault action as unlocking, not connecting an external wallet', () => {
-  assert.ok(sidebar.includes('Unlock Owner Wallet'))
-  assert.ok(sidebar.includes("'Locked'"))
-  assert.equal(sidebar.includes('Connect Owner Wallet'), false)
-  assert.equal(sidebar.includes('Not connected'), false)
+test('Owner operations use the Render backend signer and have no separate confirmation control', async () => {
+  const panel = await read('TRXMainnetPanel.jsx')
+  assert.match(panel, /signingMode !== 'render-server'/)
+  assert.match(panel, /automaticExecutionEnabled/)
+  assert.match(panel, /autoExecute: true/)
+  assert.doesNotMatch(panel, /\.trx\.sign\(|runLocalSignerAcceptance|Confirm exact operation &amp; submit/)
 })
 
-test('Owner application authentication is separate from the local transaction-signing key', () => {
-  assert.ok(access.includes('managedSession: true'))
-  assert.ok(access.includes("signerType: 'encrypted-local-owner-vault'"))
-  assert.ok(access.includes('The private key is never sent to the Resource API'))
-  assert.ok(access.includes('AES') || access.includes('encrypted local Owner Wallet'))
-  assert.doesNotMatch(access, /TronLink holds the signing key/)
+test('Sponsor operations are prepared, signed and broadcast by the Render backend without a local wallet', async () => {
+  const sponsor = await read('SponsorWalletManager.jsx')
+  assert.match(sponsor, /new TronWeb\(\{ fullHost: RESOURCE_API \+ '\/api\/tron\/mainnet\/rpc' \}\)/)
+  assert.match(sponsor, /automaticExecutionAvailable/)
+  assert.match(sponsor, /autoExecute: true/)
+  assert.match(sponsor, /Render-managed Sponsor signer/)
+  assert.doesNotMatch(sponsor, /signSponsorTransaction|privateKey|requestSponsorConfirmation|window\.confirm|sponsor-wallet-vault/)
 })
