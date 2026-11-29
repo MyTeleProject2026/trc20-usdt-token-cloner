@@ -4,7 +4,6 @@ import { isIP } from 'node:net'
 import { TronWeb } from 'tronweb'
 import { createSponsorTransactionEngine } from './sponsor-engine.mjs'
 import { normalizePostgresTlsMode } from './scripts/sponsor-ledger-database-identity.mjs'
-import { assertKmsSignerConfiguration } from './kms-tron-signer.mjs'
 import { assertRenderSignerConfiguration } from './render-tron-signer.mjs'
 
 const { Pool } = pg
@@ -434,22 +433,19 @@ export function createSponsorResourceApi({
   const localSponsorSigningImplemented = () => typeof engine.prepare === 'function' && typeof engine.submitSigned === 'function'
   function kmsSigningStatus() {
     const renderMode = env.TRON_RENDER_SIGNING_ENABLED === 'true'
-    const kmsMode = env.TRON_KMS_SIGNING_ENABLED === 'true'
-    if (!renderMode && !kmsMode) return { enabled: false, ready: true, signingMode: 'client-local' }
-    if (renderMode && kmsMode) return { enabled: true, ready: false, signingMode: 'managed-unavailable' }
-    if (typeof kmsSigner?.signPreparedTransaction !== 'function') return { enabled: true, ready: false, signingMode: renderMode ? 'render-unavailable' : 'kms-unavailable' }
+    if (!renderMode || env.TRON_KMS_SIGNING_ENABLED === 'true') {
+      return { enabled: false, ready: false, signingMode: renderMode ? 'render-unavailable' : 'render-disabled' }
+    }
+    if (typeof kmsSigner?.signPreparedTransaction !== 'function') {
+      return { enabled: true, ready: false, signingMode: 'render-unavailable' }
+    }
     try {
-      if (renderMode) {
-        const tronWeb = new TronWeb({ fullHost: 'https://api.trongrid.io' })
-        assertRenderSignerConfiguration({ role: 'owner', env, tronWeb })
-        assertRenderSignerConfiguration({ role: 'sponsor', env, tronWeb })
-      } else {
-        assertKmsSignerConfiguration({ role: 'owner', env })
-        assertKmsSignerConfiguration({ role: 'sponsor', env })
-      }
-      return { enabled: true, ready: true, signingMode: renderMode ? 'render-server' : 'kms-server' }
+      const tronWeb = new TronWeb({ fullHost: 'https://api.trongrid.io' })
+      assertRenderSignerConfiguration({ role: 'owner', env, tronWeb })
+      assertRenderSignerConfiguration({ role: 'sponsor', env, tronWeb })
+      return { enabled: true, ready: true, signingMode: 'render-server' }
     } catch {
-      return { enabled: true, ready: false, signingMode: renderMode ? 'render-unavailable' : 'kms-unavailable' }
+      return { enabled: true, ready: false, signingMode: 'render-unavailable' }
     }
   }
 
