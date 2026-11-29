@@ -841,19 +841,12 @@ export default function SponsorWalletManager({ activePage = 'sponsor', onNavigat
   }
 
   const lockWallet = useCallback((reason = 'manual') => {
-    autoRestoreBlocked.current = true
-    const address = wallet?.address || managedSponsorAddress || getSavedSponsorWalletAddress()
-    const automatic = reason === 'inactivity' || reason === 'background'
-    if (address) recordSecurityEvent(
-      address,
-      automatic ? 'Sponsor Wallet automatically locked' : 'Sponsor Wallet locked',
-      automatic
-        ? (reason === 'background' ? 'Session locked after the page remained hidden for 60 seconds.' : 'Session locked after 5 minutes without user activity.')
-        : 'Local Sponsor signer cleared from memory; the paired application session remains available for device unlock.',
-    )
+    const address = wallet?.address || managedSponsorAddress
+    if (address) recordSecurityEvent(address, 'Sponsor workspace signed out', 'The shared application session was ended; no local signing key is held in this browser.')
     setOwnerAdminReady(false)
     setOwnerAdminCsrfToken('')
     setAuthCsrfToken('')
+    setManagedSponsorAddress('')
     setCurrentSponsorPassword('')
     setNewSponsorPassword('')
     setConfirmSponsorPassword('')
@@ -862,7 +855,7 @@ export default function SponsorWalletManager({ activePage = 'sponsor', onNavigat
     setVaultPassword('')
     setUnlockPassword('')
     setWallet(null)
-    setVaultSaved(hasSavedSponsorWallet())
+    setVaultSaved(false)
     setReplacing(false)
     setSaved(true)
     setSnapshot(null)
@@ -873,19 +866,17 @@ export default function SponsorWalletManager({ activePage = 'sponsor', onNavigat
     setLastTx('')
     setLastOperationReference('')
     setLastDelegation(null)
-    notify(
-      automatic ? 'info' : 'success',
-      automatic ? 'Sponsor Wallet session auto-locked' : 'Sponsor Wallet locked',
-      automatic
-        ? 'The Sponsor signer was cleared. Sign in to Owner Admin again to restore paired access.'
-        : 'The local Sponsor signer was cleared; the paired application session remains available for passwordless device unlock.',
-    )
-  }, [wallet?.address, recordSecurityEvent, notify, sponsorAuth, managedSponsorAddress])
+    if (reason === 'manual') {
+      void ownerAuth.logout().catch(() => {})
+      window.dispatchEvent(new Event('tron-transfer:owner-session-ended'))
+    }
+    notify('success', 'Application signed out', 'The shared Owner and Sponsor application session has ended.')
+  }, [wallet?.address, managedSponsorAddress, recordSecurityEvent, notify, ownerAuth])
 
   useEffect(() => {
     const onOwnerSessionEnded = () => {
       autoRestoreBlocked.current = true
-      if (wallet?.address) lockWallet('manual')
+      lockWallet('application-ended')
     }
     window.addEventListener('tron-transfer:owner-session-ended', onOwnerSessionEnded)
     return () => window.removeEventListener('tron-transfer:owner-session-ended', onOwnerSessionEnded)
@@ -903,52 +894,7 @@ export default function SponsorWalletManager({ activePage = 'sponsor', onNavigat
     setUnlockPassword('')
   }, [workspaceActive])
 
-  useEffect(() => {
-    if (!wallet?.address || !workspaceActive) return undefined
-    let idleTimer
-    let hiddenTimer
-    let locked = false
-    const clearIdle = () => { if (idleTimer) window.clearTimeout(idleTimer); idleTimer = undefined }
-    const clearHidden = () => { if (hiddenTimer) window.clearTimeout(hiddenTimer); hiddenTimer = undefined }
-    const expire = reason => {
-      if (locked) return
-      locked = true
-      lockWallet(reason)
-    }
-    const armIdle = () => {
-      clearIdle()
-      idleTimer = window.setTimeout(() => expire('inactivity'), 5 * 60 * 1000)
-    }
-    const onActivity = () => {
-      if (document.hidden) return
-      clearHidden()
-      armIdle()
-    }
-    const onVisibilityChange = () => {
-      if (document.hidden) {
-        clearIdle()
-        clearHidden()
-        hiddenTimer = window.setTimeout(() => expire('background'), 60 * 1000)
-      } else {
-        clearHidden()
-        armIdle()
-      }
-    }
-    for (const event of ['pointerdown', 'keydown', 'touchstart', 'wheel']) {
-      window.addEventListener(event, onActivity, { passive: true })
-    }
-    document.addEventListener('visibilitychange', onVisibilityChange)
-    armIdle()
-    if (document.hidden) onVisibilityChange()
-    return () => {
-      clearIdle()
-      clearHidden()
-      for (const event of ['pointerdown', 'keydown', 'touchstart', 'wheel']) {
-        window.removeEventListener(event, onActivity)
-      }
-      document.removeEventListener('visibilitychange', onVisibilityChange)
-    }
-  }, [wallet?.address, lockWallet, workspaceActive])
+
 
   function logoutWallet() { lockWallet('manual') }
 
