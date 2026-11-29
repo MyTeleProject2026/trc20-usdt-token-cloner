@@ -336,7 +336,7 @@ export function createServer({ env = process.env, allowedAddress = env.TRON_OWNE
     authenticateManagedSession: (req, options) => ownerWalletAuthApi.authenticateRequest(req, options),
   })
   const traxDeploymentApi = createTRAXDeploymentApi({
-    env, send, fetchImpl, database: sponsorDatabase || null,
+    env, send, fetchImpl, database: sponsorDatabase || null, kmsSigner,
     authenticateManagedSession: (req, options) => ownerWalletAuthApi.authenticateRequest(req, options),
   })
   const pendingOwnerAcceptanceApi = createPendingOwnerAcceptanceApi({ env, send, database: sponsorDatabase || null })
