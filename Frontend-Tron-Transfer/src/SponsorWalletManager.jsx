@@ -14,6 +14,8 @@ const RESOURCE_API = (import.meta.env.VITE_RESOURCE_API_URL || 'https://tron-tra
 const ACTIVITY_KEY = 'tron-transfer.sponsor-activity.v1'
 const SECURITY_KEY = 'tron-transfer.sponsor-security-events.v1'
 const TARGETS_KEY = 'tron-transfer.sponsor-resource-targets.v1'
+const ownerAuth = createManagedWalletAuthClient({ role: 'owner' })
+const sponsorAuth = createManagedWalletAuthClient({ role: 'sponsor' })
 
 function sponsorReleaseChecksPassed(status) {
   const checks = Array.isArray(status?.writesReleaseChecks) ? status.writesReleaseChecks : []
