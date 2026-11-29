@@ -577,9 +577,9 @@ export default function TRXMainnetPanel({ wallet, onConnect, activePage = 'home'
     }
   })
 
-  const checkOwnerOperation = operationId => run('Checking Owner operation receipt', async () => {
+  const checkOwnerOperation = operationId => run('Checking and automatically processing the saved Owner operation', async () => {
     const result = await wallet.authClient.apiRequest('/api/owner/operations/' + operationId)
-    const operation = result.operation
+    let operation = result.operation
     setRecentOperations(current => current.map(item => item.operationId === operationId ? { ...item, ...operation } : item))
     if (operation.state === 'awaiting-confirmation') {
       setPendingOperation({
@@ -587,10 +587,21 @@ export default function TRXMainnetPanel({ wallet, onConnect, activePage = 'home'
         confirmationPhrase: operation.confirmationPhrase,
         executionEnabled: result.executionEnabled,
       })
-      setConfirmationPhrase('')
-      setNotice('Recovered the exact pending Owner intent from the durable ledger. The shared application session authorizes automatic backend execution when all safety gates pass.')
+      if (result.executionEnabled === true && result.signingMode === 'render-server') {
+        const executed = await wallet.authClient.apiRequest('/api/owner/operations/' + operationId + '/confirm', {
+          method: 'POST', csrf: true,
+          body: { intentSha256: operation.intentSha256, confirmationPhrase: operation.confirmationPhrase, contractAddress: operation.contractAddress },
+        })
+        operation = executed.operation || operation
+        setPendingOperation(current => current ? { ...current, ...operation, executionEnabled: executed.executionEnabled ?? true } : current)
+        setNotice(executed.solidified
+          ? 'The saved Owner operation was signed by the Render Owner signer, broadcast once and verified in solidified Mainnet.'
+          : 'The saved Owner operation was processed by the Render backend. Reconcile the original transaction ID; automatic re-signing and rebroadcast are disabled.')
+      } else {
+        setNotice('The saved Owner intent is waiting for production execution gates. No second password or wallet confirmation is required.')
+      }
     } else if (operation.transactionId) {
-      setNotice('Recovered transaction ' + operation.transactionId + ' · ' + operation.state + '. No automatic retry was attempted.')
+      setNotice('Recovered transaction ' + operation.transactionId + ' · ' + operation.state + '. No automatic re-signing or rebroadcast was attempted.')
       if (operation.state === 'confirmed') { setLastTx(operation.transactionId); setPendingOperation(null) }
     } else {
       setNotice('Recovered Owner operation state: ' + operation.state + (operation.failureCode ? ' · ' + operation.failureCode : ''))
@@ -1086,12 +1097,12 @@ export default function TRXMainnetPanel({ wallet, onConnect, activePage = 'home'
       </div>}
       <div className={pendingOperation.executionEnabled ? 'trax-state-banner success' : 'trax-state-banner warning'}>
         <b>{pendingOperation.executionEnabled ? 'Execution gates enabled' : 'Execution remains disabled'}</b>
-        <span>{pendingOperation.executionEnabled ? 'The backend will repeat contract, permission and resource checks immediately before signing.' : 'This prepared intent is review-only until verified database durability and the separate Mainnet execution acknowledgement are configured.'}</span>
+        <span>{pendingOperation.executionEnabled ? 'The Render backend will validate the exact intent, permissions and resources, then sign and broadcast automatically.' : 'This intent remains unexecuted until verified database durability and Mainnet execution gates are configured. No extra confirmation is required after the gates pass.'}</span>
       </div>
       
       {pendingOperation.transactionId && <p className="fine-print">Transaction ID: {pendingOperation.transactionId} · State: {pendingOperation.state}</p>}
       <div className="button-row">
-        <button type="button" className="primary-button" disabled={busy || !pendingOperation.executionEnabled || pendingOperation.state !== 'awaiting-confirmation'} onClick={confirmOwnerOperation}>Execute prepared operation</button>
+        {pendingOperation.state === 'awaiting-confirmation' && <span className="fine-print">The Render Owner signer will execute this operation automatically when all gates pass.</span>}
         {pendingOperation.transactionId && <button type="button" className="outline-button" disabled={busy} onClick={refreshPendingOperation}>Refresh receipt status</button>}
         <button type="button" className="outline-button" disabled={busy || pendingOperation.state !== 'awaiting-confirmation'} onClick={cancelOwnerOperation}>Cancel prepared operation</button>
       </div>
