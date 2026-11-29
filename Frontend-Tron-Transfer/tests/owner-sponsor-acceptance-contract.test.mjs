@@ -48,7 +48,7 @@ test('Sponsor writes use the shared application session, Render signer and durab
   assert.ok(api.includes("path === '/api/sponsor/operations/submit'"))
   assert.ok(api.includes("body.autoExecute === true"))
   assert.ok(api.includes("env.TRON_MANAGED_AUTO_EXECUTION_ENABLED === 'true'"))
-  assert.ok(api.includes("managedSigner.signPreparedTransaction({ role: 'sponsor', transaction: unsignedTransaction })"))
+  assert.ok(api.includes("managedSigner.signPreparedTransaction({ role: 'sponsor', transaction: row.prepared_transaction })"))
   assert.ok(api.includes("body.signedTransaction !== undefined"))
   assert.ok(api.includes("status='signed-not-broadcast'"))
   assert.ok(api.includes('Commit the signed payload and txID before any broadcast attempt'))
