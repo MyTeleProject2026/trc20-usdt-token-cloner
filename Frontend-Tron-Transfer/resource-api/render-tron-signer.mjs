@@ -24,7 +24,7 @@ function addressFromPrivateKey(privateKey, tronWeb) {
   return tronWeb.address.fromHex('41' + evmAddress.slice(2))
 }
 
-export function assertRenderSignerConfiguration({ role, env = process.env, enabled = env.TRON_RENDER_SIGNING_ENABLED === 'true', tronWeb } = {}) {
+function resolveRenderSignerConfiguration({ role, env = process.env, enabled = env.TRON_RENDER_SIGNING_ENABLED === 'true', tronWeb } = {}) {
   if (!ROLE_CONFIG[role]) fail('RENDER_SIGNER_ROLE_INVALID', 400)
   if (!enabled) fail('RENDER_SIGNING_DISABLED', 423)
   if (!tronWeb?.address?.fromHex) fail('RENDER_SIGNER_TRON_ADAPTER_REQUIRED', 503)
@@ -51,12 +51,17 @@ export function assertRenderSignerConfiguration({ role, env = process.env, enabl
   })
 }
 
+export function assertRenderSignerConfiguration(options = {}) {
+  const config = resolveRenderSignerConfiguration(options)
+  return Object.freeze({ role: config.role, expectedAddress: config.expectedAddress })
+}
+
 export async function createRenderTronSigner({ env = process.env, tronWeb } = {}) {
   if (!tronWeb?.address?.fromHex) throw new TypeError('A Mainnet TronWeb address adapter is required')
 
   const verifiedRoles = new Map()
   function verifyWalletIdentity(role) {
-    const config = assertRenderSignerConfiguration({ role, env, tronWeb })
+    const config = resolveRenderSignerConfiguration({ role, env, tronWeb })
     verifiedRoles.set(role, config.expectedAddress)
     return Object.freeze({
       role,
