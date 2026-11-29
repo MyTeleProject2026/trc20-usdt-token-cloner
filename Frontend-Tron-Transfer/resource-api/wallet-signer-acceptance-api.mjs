@@ -111,7 +111,7 @@ export function createWalletSignerAcceptanceApi({
           return true
         }
       }
-      if (env.TRON_RENDER_SIGNING_ENABLED !== 'true' || env.TRON_KMS_SIGNING_ENABLED === 'true'
+      if (env.TRON_RENDER_SIGNING_ENABLED !== 'true'
         || typeof managedSigner?.verifyWalletIdentity !== 'function' || typeof managedSigner?.verifySigningCapability !== 'function') {
         send(res, 423, { success: false, error: 'RENDER_MANAGED_SIGNER_NOT_AVAILABLE', role }, origin)
         return true
