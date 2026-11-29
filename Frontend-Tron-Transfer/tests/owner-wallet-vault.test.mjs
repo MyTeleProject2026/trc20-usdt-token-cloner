@@ -18,4 +18,7 @@ test('Owner workspace no longer imports or unlocks a browser-side wallet vault',
   assert.match(panel, /autoExecute: true/)
   assert.match(panel, /automaticExecutionEnabled/)
   assert.doesNotMatch(ui + app + panel, /owner-wallet-vault|encrypted-local-owner-vault|unlockOwnerWalletVault|saveOwnerWalletVault|wallet\.privateKey|signer\.trx\.sign/)
+  assert.match(pending, /pending-owner-ephemeral-signer/)
+  assert.match(pendingSigner, /createPendingOwnerTronWeb/)
+  assert.doesNotMatch(pendingSigner, /localStorage|sessionStorage|saveOwnerWalletVault|unlockOwnerWalletVault/)
 })
