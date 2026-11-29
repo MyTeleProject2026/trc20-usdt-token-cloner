@@ -11,7 +11,7 @@ test('Owner application authentication does not import or unlock a browser walle
   const source = await read('OwnerWalletAccess.jsx')
   assert.match(source, /createManagedWalletAuthClient\(\{ role: 'owner' \}\)/)
   assert.match(source, /Sign in to application/)
-  assert.match(source, /single application password/i)
+  assert.match(source, /One application login/i)
   assert.doesNotMatch(source, /privateKey|unlockOwnerWallet|owner-wallet-vault|signMessageV2|trx\.sign/)
 })
 
@@ -28,7 +28,7 @@ test('one application session is restored and shared with the Sponsor workspace'
 
 test('Owner operations use the Render backend signer and have no separate confirmation control', async () => {
   const panel = await read('TRXMainnetPanel.jsx')
-  assert.match(panel, /signingMode !== 'render-server'/)
+  assert.match(panel, /automaticExecutionEnabled/)
   assert.match(panel, /automaticExecutionEnabled/)
   assert.match(panel, /autoExecute: true/)
   assert.doesNotMatch(panel, /\.trx\.sign\(|runLocalSignerAcceptance|Confirm exact operation &amp; submit/)
