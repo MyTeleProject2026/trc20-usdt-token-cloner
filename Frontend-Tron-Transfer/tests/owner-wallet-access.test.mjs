@@ -40,7 +40,8 @@ test('Owner operations use Render-managed signing and reject browser-local signi
 test('Owner and Sponsor clients share one application CSRF cookie and session lifecycle', () => {
   assert.ok(authClient.includes("readCsrfCookie(cookieReader(), 'owner')"))
   assert.ok(authClient.includes("headers['x-csrf-token'] = token"))
-  assert.ok(authClient.includes("role === 'owner' ? '/api/wallet-auth/owner' : '/api/wallet-auth/sponsor'"))
+  assert.ok(authClient.includes("const root = base + '/api/wallet-auth/' + walletRole"))
+  assert.ok(authClient.includes("if (walletRole === 'sponsor') return Object.freeze(sharedClient)"))
   assert.ok(sponsor.includes('tron_owner_csrf=([^;]+)'))
   assert.ok(sponsor.includes("setAuthCsrfToken(sponsorSession.csrfToken || '')"))
   assert.ok(sponsor.includes("window.addEventListener('tron-transfer:owner-session-ended'"))
