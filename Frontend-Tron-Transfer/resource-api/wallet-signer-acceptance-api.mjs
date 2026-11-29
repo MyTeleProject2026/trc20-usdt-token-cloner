@@ -41,6 +41,7 @@ export function createWalletSignerAcceptanceApi({
   fetchImpl = globalThis.fetch,
   tronWebFactory = () => createMainnetTronWeb({ env, fetchImpl }),
   recordAcceptance = async () => false,
+  managedSigner = null,
   identityReport,
   now = () => Date.now(),
   ttlMs = CHALLENGE_TTL_MS,
@@ -67,11 +68,12 @@ export function createWalletSignerAcceptanceApi({
   }
 
   async function handle(req, res, url, origin) {
-    const match = url.pathname.match(/^\/api\/wallet-auth\/(owner|sponsor)\/signing-challenge(\/verify)?$/)
+    const match = url.pathname.match(/^\/api\/wallet-auth\/(owner|sponsor)\/(signing-challenge(?:\/verify)?|signer-identity)$/)
     if (!match) return false
 
     const role = match[1]
-    const verifying = match[2] === '/verify'
+    const identityCheck = match[2] === 'signer-identity'
+    const verifying = match[2] === 'signing-challenge/verify'
     if (req.method !== (verifying ? 'POST' : 'GET')) {
       send(res, 405, { success: false, error: 'METHOD_NOT_ALLOWED' }, origin)
       return true
@@ -92,6 +94,39 @@ export function createWalletSignerAcceptanceApi({
       || configured?.identitiesDistinct !== true) {
       send(res, 403, { success: false, error: 'WALLET_IDENTITY_MISMATCH' }, origin)
       return true
+    }
+
+    if (identityCheck) {
+      if (env.TRON_RENDER_SIGNING_ENABLED !== 'true' || env.TRON_KMS_SIGNING_ENABLED === 'true'
+        || typeof managedSigner?.verifyWalletIdentity !== 'function') {
+        send(res, 423, { success: false, error: 'RENDER_MANAGED_SIGNER_NOT_AVAILABLE', role }, origin)
+        return true
+      }
+      try {
+        const verified = await managedSigner.verifyWalletIdentity(role)
+        if (verified?.address !== expectedAddress) {
+          send(res, 403, { success: false, error: 'RENDER_MANAGED_SIGNER_ADDRESS_MISMATCH', role }, origin)
+          return true
+        }
+        const verifiedAt = new Date(now()).toISOString()
+        const auditRecorded = await recordAcceptance({
+          role, address: expectedAddress, sessionId: session.sessionId, verifiedAt,
+          source: 'render-server-signer',
+        }) === true
+        if (!auditRecorded) {
+          send(res, 503, { success: false, error: 'RENDER_SIGNER_ACCEPTANCE_AUDIT_NOT_DURABLE', role, verified: true, auditRecorded: false, transactionSigned: false, broadcast: false }, origin)
+          return true
+        }
+        send(res, 200, {
+          success: true, verified: true, auditRecorded: true, role, address: expectedAddress,
+          custody: 'render-server-environment-secret', verifiedAt,
+          transactionSigned: false, broadcast: false, privateKeyReceived: false, privateKeyStored: false,
+        }, origin)
+        return true
+      } catch {
+        send(res, 503, { success: false, error: 'RENDER_MANAGED_SIGNER_IDENTITY_VERIFICATION_FAILED', role, transactionSigned: false, broadcast: false }, origin)
+        return true
+      }
     }
 
     if (!verifying) {
