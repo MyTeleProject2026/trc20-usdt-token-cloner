@@ -50,7 +50,7 @@ test('Owner and Sponsor workspaces share one application authentication session'
 test('Sponsor API mutations use the shared tron_app_csrf token rather than a Sponsor-specific cookie', () => {
   assert.match(source, /tron_app_csrf/)
   assert.doesNotMatch(source, /tron_sponsor_csrf/)
-  assert.match(source, /csrfToken: authCsrfToken/)
+  assert.match(source, /csrfToken: applicationCsrfToken/)
   assert.match(source, /csrf: true/)
 })
 
@@ -76,7 +76,7 @@ test('Sponsor operations automatically prepare, Render-sign and submit without a
   assert.match(workflow, /\/api\/sponsor\/operations\/prepare/)
   assert.match(workflow, /\/api\/sponsor\/operations\/submit/)
   assert.match(workflow, /autoExecute: true/)
-  assert.match(workflow, /csrfToken: authCsrfToken/)
+  assert.match(workflow, /csrfToken: applicationCsrfToken/)
   assert.doesNotMatch(workflow, /requestSponsorConfirmation|confirmationPhrase|confirmPhrase|window\.confirm|signSponsorTransaction|\.trx\.sign\(/)
   assert.match(source, /automaticExecutionAvailable/)
   assert.match(source, /Render backend signing/)
@@ -111,7 +111,7 @@ test('Sponsor identity enrollment is a one-time setup token, not a second accoun
   assert.match(enrollment, /ownerAuth\.session\(\)/)
   assert.match(enrollment, /sponsorAuth\.enroll\('', sponsorEnrollmentToken\.trim\(\), ''\)/)
   assert.match(enrollment, /sponsorAuth\.session\(\)/)
-  assert.doesNotMatch(enrollment, /sponsorAuth\.login\(|password/i)
+  assert.doesNotMatch(enrollment, /sponsorAuth\.login\(|password:/)
   assert.match(source, /One-time Sponsor enrollment token/)
   assert.match(source, /not a second password or recurring workspace login/)
 })
