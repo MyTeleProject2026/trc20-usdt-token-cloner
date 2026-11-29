@@ -194,3 +194,55 @@ test('recoverable TRON KMS signature binds the digest to the exact existing wall
   const recovery = Number.parseInt(recovered.slice(128), 16)
   assert.ok(recovery >= 0 && recovery <= 3)
 })
+
+
+test('Owner and Sponsor KMS public-key identities can be verified while transaction signing remains disabled', async () => {
+  const ownerKey = new SigningKey('0x' + '31'.repeat(32))
+  const sponsorKey = new SigningKey('0x' + '42'.repeat(32))
+  const tronWeb = new TronWeb({ fullHost: 'https://api.trongrid.io' })
+  const ownerAddress = tronWeb.address.fromHex('41' + computeAddress(ownerKey.publicKey).slice(2))
+  const sponsorAddress = tronWeb.address.fromHex('41' + computeAddress(sponsorKey.publicKey).slice(2))
+  const ownerArn = 'arn:aws:kms:ap-southeast-1:123456789012:key/00000000-0000-0000-0000-000000000031'
+  const sponsorArn = 'arn:aws:kms:ap-southeast-1:123456789012:key/00000000-0000-0000-0000-000000000042'
+  const env = {
+    TRON_KMS_SIGNING_ENABLED: 'false',
+    TRON_OWNER_ADDRESS: ownerAddress,
+    SPONSOR_MAINNET_ADDRESS: sponsorAddress,
+    OWNER_KMS_KEY_ARN: ownerArn,
+    SPONSOR_KMS_KEY_ARN: sponsorArn,
+    AWS_REGION: 'ap-southeast-1',
+  }
+  const publicKeyDer = key => Buffer.concat([
+    Buffer.from('3056301006072a8648ce3d020106052b8104000a034200', 'hex'),
+    Buffer.from(key.publicKey.slice(2), 'hex'),
+  ])
+  const calls = []
+  const kmsClient = {
+    async send(command) {
+      const input = command.input
+      calls.push({ name: command.constructor.name, input })
+      const key = input.KeyId === ownerArn ? ownerKey : sponsorKey
+      return {
+        KeyId: input.KeyId,
+        KeySpec: 'ECC_SECG_P256K1',
+        KeyUsage: 'SIGN_VERIFY',
+        SigningAlgorithms: ['ECDSA_SHA_256'],
+        PublicKey: publicKeyDer(key),
+      }
+    },
+  }
+  const signer = await createKmsTronSigner({ env, tronWeb, kmsClient })
+  const owner = await signer.verifyWalletIdentity('owner')
+  const sponsor = await signer.verifyWalletIdentity('sponsor')
+  assert.equal(owner.address, ownerAddress)
+  assert.equal(sponsor.address, sponsorAddress)
+  assert.notEqual(owner.keyArn, sponsor.keyArn)
+  assert.equal(owner.signingEnabled, false)
+  assert.equal(sponsor.signingEnabled, false)
+  assert.equal(owner.transactionSigned, false)
+  assert.equal(sponsor.transactionSigned, false)
+  assert.equal(owner.broadcast, false)
+  assert.equal(sponsor.broadcast, false)
+  assert.equal(calls.length, 2)
+  assert.ok(calls.every(call => call.name === 'GetPublicKeyCommand'))
+})
