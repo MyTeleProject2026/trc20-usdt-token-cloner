@@ -113,7 +113,7 @@ test('Sponsor identity enrollment is a one-time setup token, not a second accoun
   assert.match(enrollment, /sponsorAuth\.session\(\)/)
   assert.doesNotMatch(enrollment, /sponsorAuth\.login\(|password:/)
   assert.match(source, /One-time Sponsor enrollment token/)
-  assert.match(source, /not a second password or recurring workspace login/)
+  assert.match(source, /Sponsor has no separate password login/)
 })
 
 test('Application logout clears Sponsor workspace state without a separate Sponsor logout', () => {
