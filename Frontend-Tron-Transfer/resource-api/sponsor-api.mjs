@@ -47,6 +47,12 @@ function validAddress(value) {
   const checksum = createHash('sha256').update(createHash('sha256').update(body).digest()).digest().subarray(0, 4)
   return checksum.equals(payload.subarray(21))
 }
+function sponsorLedgerDurabilityVerified(env = process.env) {
+  return env.SPONSOR_LEDGER_DURABLE === 'true'
+    && env.SPONSOR_LEDGER_BACKUP_VERIFIED === 'true'
+    && env.SPONSOR_LEDGER_RESTORE_TESTED === 'true'
+}
+
 function positiveSun(value) {
   return typeof value === 'string' && /^[1-9][0-9]{0,20}$/.test(value) && BigInt(value) <= (1n << 63n) - 1n
 }
