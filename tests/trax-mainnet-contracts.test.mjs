@@ -76,7 +76,9 @@ test('TRӾ Owner administration requires the configured Owner session and Render
   assert.doesNotMatch(helper, /TEnergy|tenergy\/promo|claimTenergyPromoForDeployment|free-delegation/)
   assert.ok(panel.includes("'/api/owner/operations/prepare'"))
   assert.ok(panel.includes('confirmOwnerOperation'))
-  assert.ok(helper.includes('if (expectedOwnerAddress && !addressesEqual'))
+  assert.ok(helper.includes("wallet?.signerType !== 'render-server-owner'"))
+  assert.ok(helper.includes('wallet?.managedSession !== true'))
+  assert.ok(helper.includes('wallet?.provider !== null'))
 })
 
 test('obsolete TRX reserve-vault contract is absent from the owner-issued TRӾ project', async () => {
