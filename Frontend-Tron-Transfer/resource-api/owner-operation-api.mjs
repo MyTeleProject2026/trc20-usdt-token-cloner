@@ -805,7 +805,7 @@ export function createOwnerOperationApi({
         const managedSigningRequestedNow = managedSigningRequested()
         const managedSigningAvailable = managedSigningRequestedNow && managedSigningReady()
         if (managedSigningRequestedNow && !managedSigningAvailable) {
-          return reply(res, 503, { success: false, error: 'OWNER_MANAGED_SIGNER_UNAVAILABLE', retryAllowed: false }, origin)
+          return reply(res, 503, { success: false, error: env.TRON_RENDER_SIGNING_ENABLED === 'true' ? 'OWNER_RENDER_SIGNER_UNAVAILABLE' : 'OWNER_KMS_SIGNER_UNAVAILABLE', retryAllowed: false }, origin)
         }
         const clientSignatureValid = signedCandidate && typeof signedCandidate === 'object' && !Array.isArray(signedCandidate)
           && Array.isArray(signedCandidate.signature) && signedCandidate.signature.length === 1
