@@ -797,7 +797,7 @@ export function createOwnerOperationApi({
         const managedSigningRequestedNow = managedSigningRequested()
         const managedSigningAvailable = managedSigningRequestedNow && managedSigningReady()
         if (managedSigningRequestedNow && !managedSigningAvailable) {
-          return reply(res, 503, { success: false, error: env.TRON_RENDER_SIGNING_ENABLED === 'true' ? 'OWNER_RENDER_SIGNER_UNAVAILABLE' : 'OWNER_KMS_SIGNER_UNAVAILABLE', retryAllowed: false }, origin)
+          return reply(res, 503, { success: false, error: env.TRON_RENDER_SIGNING_ENABLED === 'true' ? 'OWNER_RENDER_SIGNER_UNAVAILABLE' : 'OWNER_RENDER_SIGNER_REQUIRED', retryAllowed: false }, origin)
         }
         if (managedSigningAvailable && signedCandidate !== undefined) {
           return reply(res, 400, { success: false, error: 'OWNER_MANAGED_SIGNER_DOES_NOT_ACCEPT_CLIENT_SIGNATURE', retryAllowed: false }, origin)
@@ -863,11 +863,11 @@ export function createOwnerOperationApi({
           }
           let signed = signedCandidate
           if (managedSigningAvailable) {
-            const kmsResult = await managedSigner.signPreparedTransaction({ role: 'owner', transaction: unsigned })
-            if (kmsResult?.signerAddress !== ownerAddress || !kmsResult?.signedTransaction) {
+            const managedResult = await managedSigner.signPreparedTransaction({ role: 'owner', transaction: unsigned })
+            if (managedResult?.signerAddress !== ownerAddress || !managedResult?.signedTransaction) {
               fail('OWNER_MANAGED_SIGNER_IDENTITY_MISMATCH', 503)
             }
-            signed = kmsResult.signedTransaction
+            signed = managedResult.signedTransaction
           }
           await verifySignedTransaction(tronWeb, signed, ownerAddress)
           if (normalized.operationType === 'usdt-transfer') verifyUsdtTransferIntent({ tronWeb, transaction: signed, ownerAddress, contractAddress: claimed.contract_address, recipientAddress: normalized.args[0], amountBaseUnits: normalized.args[1] })
