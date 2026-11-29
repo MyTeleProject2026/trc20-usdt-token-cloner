@@ -167,37 +167,35 @@ test('deployment confirmation refuses to claim an operation without a local Owne
  assert.equal(replies[0].payload.error,'TRAX_DEPLOYMENT_AUTO_EXECUTION_DISABLED')
 })
 
-test('deployment confirmation persists verified local signature without broadcasting', async()=>{
+test('automatic deployment execution signs, persists and broadcasts once through the Render Owner signer', async()=>{
  const state={value:'prepared'}
  const events=[]
  const artifact={contractName:'Restricted1TRAX',compiler:'solc 0.8.25',artifactSha256:'4'.repeat(64),creationBytecodeSha256:'2'.repeat(64),runtimeBytecodeSha256:'3'.repeat(64),sourceSha256:'1'.repeat(64),abi:[],bytecode:'6000',deployedBytecode:'6001'}
  const rawDataHex='bb'.repeat(32), txID=createHash('sha256').update(Buffer.from(rawDataHex,'hex')).digest('hex')
  const unsigned={txID,raw_data_hex:rawDataHex,raw_data:{expiration:Date.now()+120000,fee_limit:1000000,contract:[{type:'CreateSmartContract',parameter:{value:{owner_address:'41'+'11'.repeat(20),new_contract:{bytecode:'6000'}}}}]}}
  const signed={...unsigned,signature:['c'.repeat(130)]}
- const db={async query(sql,params=[]){
+ const db={async query(sql){
   if(sql.includes('to_regclass')) return {rows:[{deployments_table:'tron_transfer_deployments'}]}
   if(sql.includes("SET state='confirming'")) { state.value='confirming'; return {rows:[{operation_id:'123e4567-e89b-42d3-a456-426614174000',owner_address:owner,intent:{feeLimitSun:'1000000'},intent_sha256:'d'.repeat(64),artifact_sha256:'4'.repeat(64),creation_bytecode_sha256:'2'.repeat(64),runtime_bytecode_sha256:'3'.repeat(64),transaction_id:unsigned.txID,unsigned_transaction:unsigned,state:'confirming'}]} }
   if(sql.includes("SET signed_transaction")) { events.push('persist-signed'); state.value='signed'; return {rows:[{operation_id:'123e4567-e89b-42d3-a456-426614174000'}]} }
   if(sql.includes("SET state='broadcast-unknown'")) { events.push('persist-broadcast-unknown'); state.value='broadcast-unknown'; return {rows:[{operation_id:'123e4567-e89b-42d3-a456-426614174000'}]} }
-  if(sql.includes("SET state='broadcast'")) { state.value='broadcast'; return {rows:[]} }
+  if(sql.includes("SET state='broadcast'")) { events.push('persist-broadcast'); state.value='broadcast'; return {rows:[]} }
   return {rows:[]}
  }}
- const fakeTron={fullNode:{headers:{}},address:{toHex:()=> '41'+'11'.repeat(20)} ,trx:{sendRawTransaction:async()=>{events.push('broadcast');assert.equal(state.value,'broadcast-unknown');return {result:true}}}}
+ const fakeTron={fullNode:{headers:{}},address:{toHex:()=> '41'+'11'.repeat(20)},trx:{}}
  const {api,replies}=make({
-  env:{TRAX_DEPLOYMENT_EXECUTION_ENABLED:'true',TRAX_DEPLOYMENT_MAINNET_ACK:'CONFIRM_ARTIFACT_PINNED_TRAX_DEPLOYMENT',TRAX_DEPLOYMENT_LEDGER_DURABLE:'true',TRAX_DEPLOYMENT_LEDGER_BACKUP_VERIFIED:'true',TRAX_DEPLOYMENT_LEDGER_RESTORE_TESTED:'true'},
+  env:{TRON_RENDER_SIGNING_ENABLED:'true',TRON_MANAGED_AUTO_EXECUTION_ENABLED:'true',TRAX_DEPLOYMENT_EXECUTION_ENABLED:'true',TRAX_DEPLOYMENT_MAINNET_ACK:'CONFIRM_ARTIFACT_PINNED_TRAX_DEPLOYMENT',TRAX_DEPLOYMENT_LEDGER_DURABLE:'true',TRAX_DEPLOYMENT_LEDGER_BACKUP_VERIFIED:'true',TRAX_DEPLOYMENT_LEDGER_RESTORE_TESTED:'true',TRAX_SOURCE_SHA256:'1'.repeat(64),TRAX_CREATION_BYTECODE_SHA256:'2'.repeat(64),TRAX_RUNTIME_BYTECODE_SHA256:'3'.repeat(64),TRAX_DEPLOYMENT_ARTIFACT_SHA256:'4'.repeat(64)},
   database:db,artifactLoader:async()=>artifact,tronWebFactory:()=>fakeTron,
-  assertIntegrity:()=>true,predictAddress:()=> 'T'+'A'.repeat(33),estimateEnergy:async()=>({energyUsed:1}),readResources:async()=>({}),
-  calculateBudget:()=>({}),assertBudget:()=>true,
-  session:{address:owner,sessionId:1},
-  
-  broadcastDeployment:async()=>{events.push('broadcast');assert.equal(state.value,'broadcast-unknown');return {result:true}},
+  managedSigner:{async signPreparedTransaction({role,transaction}){events.push('render-sign');assert.equal(role,'owner');assert.equal(transaction.txID,txID);return {signerAddress:owner,signedTransaction:signed}}},
+  assertIntegrity:()=>true,predictAddress:()=> 'T'+'A'.repeat(33),estimateEnergy:async()=>({energyUsed:1}),readResources:async()=>({}),getBalance:async()=> '0',calculateBudget:()=>({}),assertBudget:()=>true,
+  broadcastDeployment:async(_client,tx)=>{events.push('broadcast');assert.equal(state.value,'broadcast-unknown');assert.equal(tx.txID,txID);return {result:true,txid:txID}},
  })
- await api.handle(req('POST',{operationId:'123e4567-e89b-42d3-a456-426614174000',intentSha256:'d'.repeat(64),confirmationPhrase:'CONFIRM TRӾ MAINNET DEPLOYMENT',signedTransaction:signed}),res(),new URL('https://api.test/api/owner/deployment/confirm'),null)
- assert.deepEqual(events,['persist-signed'])
- assert.equal(state.value,'signed')
- assert.equal(replies[0].status,200)
- assert.equal(replies[0].payload.broadcastApproval.required,true)
- assert.match(replies[0].payload.broadcastApproval.confirmationPhrase,/^BROADCAST TRӾ MAINNET /)
+ await api.handle(req('POST',{operationId:'123e4567-e89b-42d3-a456-426614174000',intentSha256:'d'.repeat(64),autoExecute:true}),res(),new URL('https://api.test/api/owner/deployment/confirm'),null)
+ assert.deepEqual(events,['render-sign','persist-signed','persist-broadcast-unknown','broadcast','persist-broadcast'])
+ assert.equal(state.value,'broadcast')
+ assert.equal(replies[0].status,202)
+ assert.equal(replies[0].payload.deployment.state,'broadcast')
+ assert.equal(replies[0].payload.recovery.automaticRebroadcast,false)
 })
 
 test('signing stage never attempts a broadcast, even when execution gates are enabled', async()=>{
