@@ -216,6 +216,7 @@ test('Render Owner and Sponsor signer identity checks are role-session bound and
   const { api, replies } = makeApi({
     managedSigner: {
       verifyWalletIdentity: async role => ({ role, address: role === 'owner' ? owner : sponsor, transactionSigned: false, broadcast: false }),
+      verifySigningCapability: async role => ({ role, address: role === 'owner' ? owner : sponsor, digest: 'a'.repeat(64), signatureRecoveryVerified: true, transactionCreated: false, broadcast: false }),
     },
     recordAcceptance: async details => { audits.push(details); return true },
   })
@@ -242,13 +243,13 @@ test('Render Owner and Sponsor signer identity checks are role-session bound and
 
 test('Render signer identity mismatch or missing Neon audit fails closed', async () => {
   const mismatch = makeApi({
-    managedSigner: { verifyWalletIdentity: async role => ({ address: role === 'owner' ? sponsor : sponsor }) },
+    managedSigner: { verifyWalletIdentity: async role => ({ address: role === 'owner' ? sponsor : sponsor }), verifySigningCapability: async role => ({ role, address: sponsor, digest: 'a'.repeat(64), signatureRecoveryVerified: true, transactionCreated: false, broadcast: false }) },
   })
   await mismatch.api.handle(makeRequest('GET', { origin, 'x-owner-csrf-token': 'owner-csrf' }), {}, new URL('https://api.test/api/wallet-auth/owner/signer-identity'), origin)
   assert.equal(mismatch.replies.pop().status, 403)
 
   const noAudit = makeApi({
-    managedSigner: { verifyWalletIdentity: async role => ({ address: role === 'owner' ? owner : sponsor }) },
+    managedSigner: { verifyWalletIdentity: async role => ({ address: role === 'owner' ? owner : sponsor }), verifySigningCapability: async role => ({ role, address: role === 'owner' ? owner : sponsor, digest: 'a'.repeat(64), signatureRecoveryVerified: true, transactionCreated: false, broadcast: false }) },
     recordAcceptance: async () => false,
   })
   await noAudit.api.handle(makeRequest('GET', { origin, 'x-csrf-token': 'sponsor-csrf' }), {}, new URL('https://api.test/api/wallet-auth/sponsor/signer-identity'), origin)
