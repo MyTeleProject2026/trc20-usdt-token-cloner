@@ -17,7 +17,6 @@ import {
   assertTransactionPermission,
 } from '../src/tron-mainnet-preflight.mjs'
 import { loadPinnedTRAXDeploymentArtifact } from './trax-deployment-artifact.mjs'
-import { assertRenderSignerConfiguration } from './render-tron-signer.mjs'
 import { predictMainnetContractAddress, recoverMainnetDeployment, waitForSolidifiedReceipt } from '../src/trax-mainnet.mjs'
 
 const { Pool } = pg
