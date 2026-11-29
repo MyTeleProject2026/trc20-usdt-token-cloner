@@ -1005,7 +1005,7 @@ export default function SponsorWalletManager({ activePage = 'sponsor', onNavigat
       <section className="sponsor-card" aria-label="Sponsor production acceptance checks">
         <div className="sponsor-card-heading"><ShieldCheck/><div><h3>Sponsor pre-release readiness review</h3><p>Pre-release checklist: {sponsorApiStatus?.acceptance?.state || 'checking'} · This checklist tracks guarded release prerequisites. Live Sponsor execution availability is reported separately above.</p></div></div>
         <div className="sponsor-release-checks">{(sponsorApiStatus?.acceptance?.checks || []).map(check => <div key={check.id}><span>{check.id.replaceAll('-', ' ')}</span><b className={check.state === 'passed' ? 'passed' : 'blocked'}>{check.state}</b></div>)}</div>
-        <p className="sponsor-muted">Sponsor write release is evaluated separately below. The database pause, explicit release flag, broadcast gate and client-signing gate remain independent controls.</p>
+        <p className="sponsor-muted">Sponsor write release is evaluated separately below. The database pause, explicit release flag, Render signer configuration and automatic-execution gate remain independent controls.</p>
       </section>
       {activePage === 'sponsor' && ['schema-missing', 'control-row-missing'].includes(sponsorApiStatus?.databaseStatus) && <div className="sponsor-ledger-bootstrap">
         <button type="button" className="sponsor-secondary" disabled={busy || !ownerAdminReady} onClick={() => void bootstrapSponsorLedger()}>{busy ? 'Checking database…' : 'Initialize paused Sponsor ledger schema'}</button>
