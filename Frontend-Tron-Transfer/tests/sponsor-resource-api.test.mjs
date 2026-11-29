@@ -52,7 +52,7 @@ test('Sponsor API automatically uses the isolated Render signer and durably pers
   const signer = await read('../resource-api/render-tron-signer.mjs')
   assert.match(api, /automaticExecutionAvailable/)
   assert.match(api, /TRON_MANAGED_AUTO_EXECUTION_ENABLED/)
-  assert.match(api, /managedSigner\.signPreparedTransaction\(\{ role: 'sponsor', transaction: unsignedTransaction \}\)/)
+  assert.match(api, /managedSigner\.signPreparedTransaction\(\{ role: 'sponsor', transaction: row\.prepared_transaction \}\)/)
   assert.match(api, /engine\.prepare\(/)
   assert.match(api, /engine\.submitSigned\(/)
   assert.match(api, /signed_transaction=\$3::jsonb/)
