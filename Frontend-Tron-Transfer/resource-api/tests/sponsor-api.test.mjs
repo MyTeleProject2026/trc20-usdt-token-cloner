@@ -6,6 +6,14 @@ import { normalizePostgresTlsMode } from '../scripts/sponsor-ledger-database-ide
 
 const SPONSOR = 'TNPeeaaFB7K9cmo4uQpcU32zGK8G1NYqeL'
 const OWNER = 'TNj5wv4bC5bYTrYWBLPmcxUPRRdx9GRVwp'
+const renderSignerFixture = {
+  async signPreparedTransaction({ role, transaction }) {
+    return {
+      signerAddress: role === 'owner' ? OWNER : SPONSOR,
+      signedTransaction: { ...transaction, signature: ['a'.repeat(130)] },
+    }
+  },
+}
 const SPONSOR_LEDGER_MIGRATION_SHA256 = 'cb2f2a8e1eba285dc196dbc904c68996bdaf64b9c11d80bd56a87a5866d5d32a'
 const SIGNATURE = 'a'.repeat(130)
 const OWNER_SESSION_FIXTURE = 'test-admin-token-with-at-least-thirty-two-bytes'
@@ -1360,7 +1368,7 @@ test('Sponsor ledger release requires Owner Admin, explicit release flag and eve
   const databaseUrl = 'postgres://test_user:test_password@ep-test.ap-southeast-1.aws.neon.tech/sponsor?sslmode=require'
   const expectedDatabaseIdentitySha256 = sponsorDatabaseConnectionInfo({ DATABASE_URL: databaseUrl }).identityFingerprint
   const blockedDb = sponsorControlDatabase(true)
-  const blocked = setup({ database: blockedDb.database, databaseUrl, expectedDatabaseIdentitySha256, engine: releaseReadySponsorEngine() })
+  const blocked = setup({ database: blockedDb.database, databaseUrl, expectedDatabaseIdentitySha256, engine: releaseReadySponsorEngine(), managedSigner: renderSignerFixture, managedSignerReadyOverride: () => true })
   const blockedResult = await call(blocked.api, 'POST', '/api/sponsor/ledger/release', {
     confirm: 'ENABLE_SPONSOR_MAINNET_WRITES',
   })
@@ -1370,7 +1378,7 @@ test('Sponsor ledger release requires Owner Admin, explicit release flag and eve
   assert.ok(blockedResult.payload.writesReleaseChecks.some(check => check.id === 'explicit-release-flag' && check.state === 'blocked'))
 
   const unenrolledDb = sponsorControlDatabase(true, false)
-  const unenrolled = setup({ database: unenrolledDb.database, databaseUrl, expectedDatabaseIdentitySha256, engine: releaseReadySponsorEngine() })
+  const unenrolled = setup({ database: unenrolledDb.database, databaseUrl, expectedDatabaseIdentitySha256, engine: releaseReadySponsorEngine(), managedSigner: renderSignerFixture, managedSignerReadyOverride: () => true })
   unenrolled.env.SPONSOR_WRITES_RELEASE_ENABLED = 'true'
   const unenrolledResult = await call(unenrolled.api, 'POST', '/api/sponsor/ledger/release', {
     confirm: 'ENABLE_SPONSOR_MAINNET_WRITES',
@@ -1380,8 +1388,9 @@ test('Sponsor ledger release requires Owner Admin, explicit release flag and eve
   assert.equal(unenrolledDb.state().updateCount, 0)
 
   const db = sponsorControlDatabase(true)
-  const ready = setup({ database: db.database, databaseUrl, expectedDatabaseIdentitySha256, engine: releaseReadySponsorEngine() })
+  const ready = setup({ database: db.database, databaseUrl, expectedDatabaseIdentitySha256, engine: releaseReadySponsorEngine(), managedSigner: renderSignerFixture, managedSignerReadyOverride: () => true })
   ready.env.SPONSOR_WRITES_RELEASE_ENABLED = 'true'
+  ready.env.TRON_RENDER_SIGNING_ENABLED = 'true'
   const result = await call(ready.api, 'POST', '/api/sponsor/ledger/release', {
     confirm: 'ENABLE_SPONSOR_MAINNET_WRITES',
   })
@@ -1456,7 +1465,8 @@ test('production acceptance verifies Owner and Sponsor enrollment before Sponsor
       throw new Error('pre-bootstrap acceptance must remain read-only')
     },
   }
-  const { api } = setup({ database, databaseUrl, expectedDatabaseIdentitySha256 })
+  const { api, env } = setup({ database, databaseUrl, expectedDatabaseIdentitySha256, managedSigner: renderSignerFixture, managedSignerReadyOverride: () => true })
+  env.TRON_RENDER_SIGNING_ENABLED = 'true'
   const result = await call(api, 'GET', '/api/acceptance/production')
   assert.equal(result.status, 200)
   assert.equal(result.payload.ownerWalletEnrolled, true)
