@@ -178,8 +178,7 @@ export default function SponsorWalletManager({ activePage = 'sponsor', onNavigat
   const [wallet, setWallet] = useState(null)
   const [managedSponsorAddress, setManagedSponsorAddress] = useState('')
   const [sponsorEnrollmentToken, setSponsorEnrollmentToken] = useState('')
-  const [authCsrfToken, setAuthCsrfToken] = useState('')
-  const [ownerAdminCsrfToken, setOwnerAdminCsrfToken] = useState('')
+  const [applicationCsrfToken, setApplicationCsrfToken] = useState('')
   const refreshCooldownUntil = useRef(0)
   const sponsorAuth = useMemo(() => createManagedWalletAuthClient({ role: 'sponsor', apiBaseUrl: RESOURCE_API }), [])
   const ownerAuth = useMemo(() => createManagedWalletAuthClient({ role: 'owner', apiBaseUrl: RESOURCE_API }), [])
@@ -267,9 +266,9 @@ export default function SponsorWalletManager({ activePage = 'sponsor', onNavigat
         setManagedSponsorAddress(sponsorSession.address)
         setOwnerAddress(ownerSession.address)
         setOwnerAdminReady(true)
-        setOwnerAdminCsrfToken(ownerSession.csrfToken || '')
+        setApplicationCsrfToken(ownerSession.csrfToken || '')
         setWallet({ address: sponsorSession.address, managedSession: true, signerType: 'render-server-managed' })
-        setAuthCsrfToken(sponsorSession.csrfToken || '')
+        setApplicationCsrfToken(sponsorSession.csrfToken || '')
         setSnapshot(null)
         setWalletTransactions([])
         setWalletTransactionsAvailable(false)
@@ -297,12 +296,12 @@ export default function SponsorWalletManager({ activePage = 'sponsor', onNavigat
       if (session?.success && ADDRESS_PATTERN.test(String(session.address || ''))) {
         setOwnerAddress(session.address)
         setOwnerAdminReady(true)
-        setOwnerAdminCsrfToken(session.csrfToken || '')
+        setApplicationCsrfToken(session.csrfToken || '')
       } else {
         setOwnerAdminReady(false)
-        setOwnerAdminCsrfToken('')
+        setApplicationCsrfToken('')
       }
-    }).catch(() => { setOwnerAdminReady(false); setOwnerAdminCsrfToken('') })
+    }).catch(() => { setOwnerAdminReady(false); setApplicationCsrfToken('') })
   }, [workspaceActive, ownerAuth])
 
   useEffect(() => {
@@ -339,11 +338,11 @@ export default function SponsorWalletManager({ activePage = 'sponsor', onNavigat
         ? session.address
         : ''
       setOwnerAdminReady(Boolean(ownerSessionAddress))
-      setOwnerAdminCsrfToken(ownerSessionAddress ? (session.csrfToken || '') : '')
+      setApplicationCsrfToken(ownerSessionAddress ? (session.csrfToken || '') : '')
     }).catch(() => {
       if (active) {
         setOwnerAdminReady(false)
-        setOwnerAdminCsrfToken('')
+        setApplicationCsrfToken('')
       }
     })
 
@@ -355,13 +354,13 @@ export default function SponsorWalletManager({ activePage = 'sponsor', onNavigat
       if (!active || !session?.address) return
       if (session.address === status.ownerAddress) {
         setManagedSponsorAddress('')
-        setAuthCsrfToken('')
+        setApplicationCsrfToken('')
         setWallet(null)
         setSnapshot(null)
         return
       }
       setManagedSponsorAddress(session.address)
-      setAuthCsrfToken(session.csrfToken || '')
+      setApplicationCsrfToken(session.csrfToken || '')
       if (wallet?.address === session.address) return
       setWallet(null)
       setSnapshot(null)
@@ -445,13 +444,12 @@ export default function SponsorWalletManager({ activePage = 'sponsor', onNavigat
       const result = await sponsorAuth.enroll('', sponsorEnrollmentToken.trim(), '')
       const session = await sponsorAuth.session()
       if (result?.address !== configuredSponsor || session?.address !== configuredSponsor) {
-        await sponsorAuth.logout().catch(() => {})
         throw new Error('SPONSOR_ENROLLED_ADDRESS_MISMATCH')
       }
       setSaved(true)
       setManagedSponsorAddress(session.address)
       setWallet({ address: session.address, managedSession: true, signerType: 'render-server-managed' })
-      setAuthCsrfToken(session.csrfToken || '')
+      setApplicationCsrfToken(session.csrfToken || '')
       setSponsorEnrollmentToken('')
       setSnapshot(null)
       recordSecurityEvent(session.address, 'Sponsor role enrolled', 'The existing Sponsor identity was enrolled under the authenticated Owner Admin session.')
@@ -659,8 +657,8 @@ export default function SponsorWalletManager({ activePage = 'sponsor', onNavigat
   useEffect(() => {
     const onOwnerSessionEnded = () => {
       setWallet(null)
-      setAuthCsrfToken('')
-      setOwnerAdminCsrfToken('')
+      setApplicationCsrfToken('')
+      setApplicationCsrfToken('')
       setSnapshot(null)
     }
     window.addEventListener('tron-transfer:owner-session-ended', onOwnerSessionEnded)
@@ -717,7 +715,7 @@ export default function SponsorWalletManager({ activePage = 'sponsor', onNavigat
     try {
       const idempotencyKey = createIdempotencyKey()
       const intent = await sponsorApiRequest('/api/sponsor/intent', {
-        method: 'POST', csrfToken: authCsrfToken,
+        method: 'POST', csrfToken: applicationCsrfToken,
         body: {
           operation: action,
           resource: ['topup', 'withdraw', 'transfer'].includes(action) ? 'TRX' : selectedResource,
@@ -729,7 +727,7 @@ export default function SponsorWalletManager({ activePage = 'sponsor', onNavigat
         throw new Error('Sponsor API returned an invalid transaction intent.')
       }
       const prepared = await sponsorApiRequest('/api/sponsor/operations/prepare', {
-        method: 'POST', csrfToken: authCsrfToken,
+        method: 'POST', csrfToken: applicationCsrfToken,
         body: { intentId: intent.intentId, autoExecute: true },
       })
       const unsignedTransaction = prepared?.unsignedTransaction
@@ -762,7 +760,7 @@ export default function SponsorWalletManager({ activePage = 'sponsor', onNavigat
       }
       recordActivity(preparedActivity)
       const result = await sponsorApiRequest('/api/sponsor/operations/submit', {
-        method: 'POST', csrfToken: authCsrfToken,
+        method: 'POST', csrfToken: applicationCsrfToken,
         body: { operationReference: idempotencyKey, autoExecute: true },
       })
       const transactionId = typeof result.transactionId === 'string' ? result.transactionId : ''
@@ -869,7 +867,7 @@ export default function SponsorWalletManager({ activePage = 'sponsor', onNavigat
     setBusy(true)
     try {
       await sponsorApiRequest('/api/sponsor/operations/cancel', {
-        method: 'POST', csrfToken: authCsrfToken, body: { operationReference: lastOperationReference },
+        method: 'POST', csrfToken: applicationCsrfToken, body: { operationReference: lastOperationReference },
       })
       recordActivity({ ...local, status: 'cancelled-before-signing' })
       setLastOperationReference('')
@@ -931,7 +929,7 @@ export default function SponsorWalletManager({ activePage = 'sponsor', onNavigat
     setBusy(true)
     try {
       const payload = await sponsorApiRequest('/api/tron/sponsorship/resource-delegations/verify-wallet', {
-        method: 'POST', csrfToken: authCsrfToken,
+        method: 'POST', csrfToken: applicationCsrfToken,
         body: {
           network: 'mainnet', transactionId: lastDelegation.transactionId,
           sponsorAddress: lastDelegation.sponsorAddress, receiverAddress: lastDelegation.receiverAddress,
