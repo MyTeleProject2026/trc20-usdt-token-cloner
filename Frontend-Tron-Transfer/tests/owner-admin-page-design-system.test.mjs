@@ -34,6 +34,6 @@ test('page redesign keeps all existing functional routes and Mainnet safety copy
   assert.ok(panel.includes('ZERO-TRX-BURN PROTECTION BLOCKED DEPLOYMENT'))
   assert.ok(panel.includes('No transaction was persisted, signed or broadcast'))
   assert.ok(sponsor.includes('Broadcast gate:'))
-  assert.ok(sponsor.includes('Sponsor transaction writes remain disabled'))
+  assert.ok(sponsor.includes('Render Sponsor signing is configured'))
   assert.ok(sponsor.includes('Sponsor Mainnet write control'))
 })
