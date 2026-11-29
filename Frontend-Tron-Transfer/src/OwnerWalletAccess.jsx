@@ -93,7 +93,7 @@ export default function OwnerWalletAccess({ onUnlock, onClose }) {
       <form onSubmit={submit}>
         {enrolled && !recoveryMode && <label>Application email<input type="email" autoComplete="username" value={email} onChange={event => setEmail(event.target.value)} required/></label>}
         {!enrolled && !recoveryMode && <>
-          <label>Initial Owner enrollment password<input type="password" autoComplete="current-password" value={initialPassword} onChange={event => setInitialPassword(event.target.value)} required/></label>
+          <label>Initial application enrollment secret<input type="password" autoComplete="current-password" value={initialPassword} onChange={event => setInitialPassword(event.target.value)} required/></label>
           <label>Enrollment token (if configured)<input type="password" autoComplete="off" value={enrollmentToken} onChange={event => setEnrollmentToken(event.target.value)}/></label>
         </>}
         {recoveryMode && <label>One-time application recovery token<input type="password" autoComplete="off" value={recoveryToken} onChange={event => setRecoveryToken(event.target.value)} required/></label>}
