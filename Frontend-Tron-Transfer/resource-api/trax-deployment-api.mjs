@@ -298,7 +298,6 @@ export function createTRAXDeploymentApi({
       if (!mainnetEnabled()) return send(res, 423, { error: 'TRAX_DEPLOYMENT_EXECUTION_GATES_LOCKED', message: 'Execution requires explicit Mainnet enablement plus verified ledger backup and restore gates.' }, origin)
       const renderSigning = env.TRON_RENDER_SIGNING_ENABLED === 'true'
       const managedServerSigning = renderSigning && env.TRON_KMS_SIGNING_ENABLED !== 'true'
-      const signedCandidate = body.signedTransaction
       let managedSignerReady = false
       try {
         if (managedServerSigning) {
@@ -308,7 +307,7 @@ export function createTRAXDeploymentApi({
       if (!managedServerSigning || !managedSignerReady) {
         return send(res, 503, { error: 'TRAX_DEPLOYMENT_RENDER_SIGNER_UNAVAILABLE', message: 'The Render-managed Owner signer is not ready; browser-local signing is disabled.' }, origin)
       }
-      if (signedCandidate !== undefined) {
+      if (body.signedTransaction !== undefined) {
         return send(res, 400, { error: 'TRAX_DEPLOYMENT_CLIENT_SIGNATURE_REJECTED', message: 'The Render-managed signer does not accept browser-supplied signatures.' }, origin)
       }
       let claimed
@@ -352,15 +351,12 @@ export function createTRAXDeploymentApi({
           || Number(unsigned.raw_data?.expiration || 0) <= Date.now() + 5000
           || Number(unsigned.raw_data?.expiration || 0) > Date.now() + 10 * 60_000) fail('TRAX_DEPLOYMENT_PERSISTED_TRANSACTION_INVALID', 409)
         const predictedAddress = predictAddress(tronWeb, session.address, unsigned.txID)
-        let signed = signedCandidate
-        if (managedServerSigning) {
-          const managedResult = await managedSigner.signPreparedTransaction({ role: 'owner', transaction: unsigned })
-          if (managedResult?.signerAddress !== session.address || managedResult?.signedTransaction?.txID !== unsigned.txID
-            || managedResult?.signedTransaction?.raw_data_hex !== unsigned.raw_data_hex) {
-            fail('TRAX_DEPLOYMENT_MANAGED_SIGNER_IDENTITY_OR_TRANSACTION_MISMATCH', 403)
-          }
-          signed = managedResult.signedTransaction
+        const managedResult = await managedSigner.signPreparedTransaction({ role: 'owner', transaction: unsigned })
+        if (managedResult?.signerAddress !== session.address || managedResult?.signedTransaction?.txID !== unsigned.txID
+          || managedResult?.signedTransaction?.raw_data_hex !== unsigned.raw_data_hex) {
+          fail('TRAX_DEPLOYMENT_MANAGED_SIGNER_IDENTITY_OR_TRANSACTION_MISMATCH', 403)
         }
+        const signed = managedResult.signedTransaction
         if (!signed || typeof signed !== 'object' || Array.isArray(signed)
           || !Array.isArray(signed.signature) || signed.signature.length !== 1
           || !/^[0-9a-f]{130}$/i.test(String(signed.signature[0] || ''))
