@@ -18,7 +18,6 @@ import {
 } from '../src/tron-mainnet-preflight.mjs'
 import { loadPinnedTRAXDeploymentArtifact } from './trax-deployment-artifact.mjs'
 import { assertRenderSignerConfiguration } from './render-tron-signer.mjs'
-import { assertKmsSignerConfiguration } from './kms-tron-signer.mjs'
 import { predictMainnetContractAddress, recoverMainnetDeployment, waitForSolidifiedReceipt } from '../src/trax-mainnet.mjs'
 
 const { Pool } = pg
@@ -307,13 +306,11 @@ export function createTRAXDeploymentApi({
           assertRenderSignerConfiguration({ role: 'sponsor', env, tronWeb: identityAdapter })
           managedSignerReady = typeof kmsSigner?.signPreparedTransaction === 'function'
         } else if (kmsSigning && !renderSigning) {
-          assertKmsSignerConfiguration({ role: 'owner', env })
-          assertKmsSignerConfiguration({ role: 'sponsor', env })
           managedSignerReady = typeof kmsSigner?.signPreparedTransaction === 'function'
         }
       } catch { managedSignerReady = false }
       if (managedServerSigning && (!managedSignerReady || signedCandidate !== undefined)) {
-        return send(res, 503, { error: 'TRAX_DEPLOYMENT_MANAGED_SIGNER_UNAVAILABLE', message: 'The selected managed Owner signer is unavailable or conflicting; local-signature fallback is prohibited.' }, origin)
+        return send(res, 503, { error: renderSigning ? 'TRAX_DEPLOYMENT_RENDER_SIGNER_UNAVAILABLE' : 'TRAX_DEPLOYMENT_KMS_SIGNER_UNAVAILABLE', message: 'The selected managed Owner signer is unavailable or conflicting; local-signature fallback is prohibited.' }, origin)
       }
       if (!managedServerSigning && (!signedCandidate || typeof signedCandidate !== 'object' || Array.isArray(signedCandidate)
         || !Array.isArray(signedCandidate.signature) || signedCandidate.signature.length !== 1
