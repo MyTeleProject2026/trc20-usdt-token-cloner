@@ -1021,7 +1021,7 @@ export default function SponsorWalletManager({ activePage = 'sponsor', onNavigat
           <label className="sponsor-field">Type ENABLE_SPONSOR_MAINNET_WRITES to release Sponsor writes<input value={sponsorControlPhrase} onChange={event => setSponsorControlPhrase(event.target.value)} autoComplete="off" spellCheck="false"/></label>
           <button type="button" className="sponsor-primary" disabled={busy || !ownerAdminReady || !sponsorReleaseChecksPassed(sponsorApiStatus) || sponsorControlPhrase !== 'ENABLE_SPONSOR_MAINNET_WRITES'} onClick={() => void changeSponsorWriteControl(false)}>Enable Sponsor Mainnet writes</button>
         </> : <>
-          <p className="sponsor-warning">When all execution gates pass, Sponsor operations use the independent Sponsor session, Render backend signing, resource preflight and receipt checks. Pause writes immediately if the ledger, wallet identity or Mainnet execution state needs review.</p>
+          <p className="sponsor-warning">When all execution gates pass, Sponsor operations use the shared application session, the isolated Render Sponsor signer, resource preflight and receipt checks. Pause writes immediately if the ledger, wallet identity or Mainnet execution state needs review.</p>
           <label className="sponsor-field">Type PAUSE_SPONSOR_MAINNET_WRITES to pause Sponsor writes<input value={sponsorControlPhrase} onChange={event => setSponsorControlPhrase(event.target.value)} autoComplete="off" spellCheck="false"/></label>
           <button type="button" className="sponsor-danger" disabled={busy || !ownerAdminReady || sponsorControlPhrase !== 'PAUSE_SPONSOR_MAINNET_WRITES'} onClick={() => void changeSponsorWriteControl(true)}>Pause Sponsor Mainnet writes</button>
         </>}
@@ -1105,7 +1105,7 @@ export default function SponsorWalletManager({ activePage = 'sponsor', onNavigat
 
       {activePage === "sponsor-activity" && <section id="sponsor-activity" className="sponsor-card">
         <div className="sponsor-card-heading"><FileKey2/><div><h3>Sponsor Activity</h3><p>Current browser session and latest observed transaction.</p></div></div>
-        <div className="sponsor-activity-row"><span>Wallet connection</span><b>{wallet ? "Authenticated · independent Sponsor role session" : "Not authenticated · wallet locked"}</b></div>
+        <div className="sponsor-activity-row"><span>Wallet connection</span><b>{wallet ? "Authenticated · shared application session · Sponsor identity" : "Application session inactive · Sponsor identity locked"}</b></div>
         <div className="sponsor-activity-row"><span>Network</span><b>TRON Mainnet</b></div><div className="sponsor-activity-row"><span>Security events</span><b>{securityEvents.length} local events</b></div>{securityEvents.slice(0, 5).map((item, index) => <div className="sponsor-activity-row" key={item.createdAt + index}><span>{item.event} · {new Date(item.createdAt).toLocaleString()}</span><b>{item.detail}</b></div>)}
         <div className="sponsor-activity-row"><span>Resource history</span><b>{activity.length} local records · {activity.filter((item) => String(item.status || '').startsWith('solidified-mainnet-')).length} independently verified</b></div>
         <div className="sponsor-activity-row"><span>Durable Sponsor ledger</span><b>{durableLedgerState === 'ready' ? durableOperations.length + ' server records · PostgreSQL' : durableLedgerState === 'loading' ? 'Loading authenticated ledger…' : durableLedgerState === 'unavailable' ? 'Unavailable · local history only' : 'Not loaded'}</b></div>
