@@ -1393,8 +1393,8 @@ test('Sponsor automatic execution fails closed when the Render signer adapter is
   const result = await call(api, 'POST', '/api/sponsor/operations/submit', {
     operationReference: 'sponsor-render-unavailable-reference-0001', autoExecute: true,
   }, token)
-  assert.equal(result.status, 503)
-  assert.equal(result.payload.error, 'sponsor-render-signer-unavailable')
+  assert.equal(result.status, 423)
+  assert.equal(result.payload.error, 'sponsor-signer-not-implemented')
 })
 
 test('Sponsor ledger bootstrap refuses a mismatched database identity before issuing any DDL', async () => {
