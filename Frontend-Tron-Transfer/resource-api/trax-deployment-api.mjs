@@ -107,6 +107,7 @@ export function createTRAXDeploymentApi({
   broadcastDeployment = (client, signed) => client.trx.sendRawTransaction(signed),
   getBalance = getMainnetNativeBalance,
   managedSigner = null,
+  managedSignerReadyOverride = null,
 } = {}) {
   if (typeof send !== 'function' || typeof authenticateManagedSession !== 'function') throw new TypeError('TRӾ deployment API requires response and Owner-session adapters.')
   const makeTronWeb = typeof tronWebFactory === 'function'
@@ -300,10 +301,13 @@ export function createTRAXDeploymentApi({
       let managedSignerReady = false
       try {
         if (renderSigning) {
-          const identityAdapter = makeTronWeb({ fullHost: mainnetHost(env), headers: rpcHeaders(env) })
-          assertRenderSignerConfiguration({ role: 'owner', env, tronWeb: identityAdapter })
-          assertRenderSignerConfiguration({ role: 'sponsor', env, tronWeb: identityAdapter })
-          managedSignerReady = typeof managedSigner?.signPreparedTransaction === 'function'
+          if (typeof managedSignerReadyOverride === 'function') managedSignerReady = managedSignerReadyOverride() === true
+          else {
+            const identityAdapter = makeTronWeb({ fullHost: mainnetHost(env), headers: rpcHeaders(env) })
+            assertRenderSignerConfiguration({ role: 'owner', env, tronWeb: identityAdapter })
+            assertRenderSignerConfiguration({ role: 'sponsor', env, tronWeb: identityAdapter })
+            managedSignerReady = typeof managedSigner?.signPreparedTransaction === 'function'
+          }
         }
       } catch { managedSignerReady = false }
       if (managedServerSigning && (!managedSignerReady || signedCandidate !== undefined)) {
