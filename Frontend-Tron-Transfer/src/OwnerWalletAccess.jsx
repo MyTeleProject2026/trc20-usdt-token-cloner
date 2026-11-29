@@ -64,7 +64,7 @@ export default function OwnerWalletAccess({ onUnlock, onClose }) {
       setMessage('The application authentication service could not be reached.')
     })
     return () => { active = false }
-  }, [onUnlock])
+  }, [])
 
   async function authenticate(event) {
     event.preventDefault()
