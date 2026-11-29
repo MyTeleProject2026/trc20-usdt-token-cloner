@@ -357,7 +357,10 @@ export function createServer({ env = process.env, allowedAddress = env.TRON_OWNE
     authenticateManagedSession: (req, options) => ownerWalletAuthApi.authenticateRequest(req, options),
   })
   const pendingOwnerAcceptanceApi = createPendingOwnerAcceptanceApi({ env, send, database: sponsorDatabase || null })
-  const sponsorWalletAuthApi = createSponsorWalletAuthApi({ env, send })
+  const sponsorWalletAuthApi = createSponsorWalletAuthApi({
+    env, send,
+    authenticateApplicationSession: (req, options) => ownerWalletAuthApi.authenticateRequest(req, options),
+  })
   const walletSignerAcceptanceApi = createWalletSignerAcceptanceApi({
     env, send, fetchImpl, managedSigner: kmsSigner,
     authenticateOwnerSession: (req, options) => ownerWalletAuthApi.authenticateRequest(req, options),
