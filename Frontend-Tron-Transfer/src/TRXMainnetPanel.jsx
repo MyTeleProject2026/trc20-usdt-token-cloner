@@ -441,7 +441,6 @@ export default function TRXMainnetPanel({ wallet, onConnect, activePage = 'home'
     if (!pendingOperation?.operationId) return
     await wallet.authClient.apiRequest('/api/owner/operations/' + pendingOperation.operationId + '/cancel', { method: 'POST', csrf: true, body: {} })
     setPendingOperation(null)
-    setConfirmationPhrase('')
     setNotice('The prepared Owner operation was cancelled. No transaction was signed or broadcast.')
     if (pendingOperation.operationType === 'usdt-transfer') await readUsdtWithdrawalSnapshot().catch(() => {})
       else if (pendingOperation.operationType === 'trx-transfer') await readOwnerNativeTrxSnapshot().catch(() => {})
@@ -510,8 +509,7 @@ export default function TRXMainnetPanel({ wallet, onConnect, activePage = 'home'
         ...operation, ownerAddress: connectedAddress, summary: operation.operationType,
         executionEnabled: result.executionEnabled,
       })
-      setConfirmationPhrase('')
-      setNotice('Recovered the exact pending Owner intent from the durable ledger. Review all ABI arguments before confirming.')
+      setNotice('Recovered a pending Owner intent from the durable ledger. Automatic execution remains disabled until its configured gates pass.')
     } else if (operation.transactionId) {
       setNotice('Recovered transaction ' + operation.transactionId + ' · ' + operation.state + '. No automatic retry was attempted.')
       if (operation.state === 'confirmed') { setLastTx(operation.transactionId); setPendingOperation(null) }
