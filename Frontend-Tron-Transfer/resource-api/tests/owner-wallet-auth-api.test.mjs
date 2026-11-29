@@ -82,7 +82,7 @@ test('Owner auth exposes an internal cookie-session verifier for future contract
   assert.equal(await api.authenticateRequest({ headers: {} }), null)
 })
 
-test('Owner session accepts its role-specific CSRF header alongside an independent Sponsor CSRF header', async () => {
+test('Owner application session uses the shared CSRF cookie and ignores legacy Sponsor session cookies', async () => {
   const secrets = createWalletSessionSecrets()
   const database = {
     async query(sql) {
@@ -118,10 +118,10 @@ test('Owner and Sponsor identity checks are address-only and never read backend 
     },
   })
   assert.equal(report.owner.address, ownerAddress)
-  assert.equal(report.owner.signerCustody, 'encrypted-local-owner-vault')
+  assert.equal(report.owner.signerCustody, 'render-server-managed')
   assert.equal(report.owner.ready, true)
   assert.equal(report.sponsor.address, sponsorAddress)
-  assert.equal(report.sponsor.signerCustody, 'encrypted-local-sponsor-vault')
+  assert.equal(report.sponsor.signerCustody, 'render-server-managed')
   assert.equal(report.sponsor.ready, true)
   assert.equal(report.sponsor.addressValid, true)
   assert.equal(report.identitiesDistinct, true)
