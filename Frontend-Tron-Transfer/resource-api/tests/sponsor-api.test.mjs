@@ -730,7 +730,7 @@ test('Sponsor local transaction preparation refuses to run while the durable Mai
   }, token)
   assert.equal(intent.status, 201)
   const result = await call(api, 'POST', '/api/sponsor/operations/prepare', {
-    intentId: intent.payload.intentId, confirmPhrase: 'CONFIRM TRON MAINNET SPONSOR TRANSACTION',
+    intentId: intent.payload.intentId, autoExecute: true,
   }, token)
   assert.equal(result.status, 423)
   assert.equal(result.payload.error, 'sponsor-writes-paused-for-maintenance')
