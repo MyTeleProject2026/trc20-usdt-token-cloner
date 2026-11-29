@@ -4,7 +4,6 @@ import { isIP } from 'node:net'
 import { TronWeb } from 'tronweb'
 import { createSponsorTransactionEngine } from './sponsor-engine.mjs'
 import { normalizePostgresTlsMode } from './scripts/sponsor-ledger-database-identity.mjs'
-import { assertRenderSignerConfiguration } from './render-tron-signer.mjs'
 
 const { Pool } = pg
 const SESSION_TTL_MS = 15 * 60_000
