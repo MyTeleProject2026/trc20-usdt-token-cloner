@@ -7,8 +7,8 @@ function safeRole(role) {
   return role
 }
 
-function readCsrfCookie(cookieString = '', role) {
-  const match = String(cookieString).match(new RegExp('(?:^|;\\s*)tron_' + role + '_csrf=([^;]+)'))
+function readCsrfCookie(cookieString = '') {
+  const match = String(cookieString).match(/(?:^|;\\s*)tron_app_csrf=([^;]+)/)
   return match ? decodeURIComponent(match[1]) : ''
 }
 
@@ -28,7 +28,7 @@ export function createManagedWalletAuthClient({
     if (body !== undefined) headers['content-type'] = 'application/json'
     if (enrollmentToken) headers['x-' + walletRole + '-enrollment-token'] = enrollmentToken
     if (csrf) {
-      const token = csrfToken || readCsrfCookie(cookieReader(), walletRole)
+      const token = csrfToken || readCsrfCookie(cookieReader())
       if (!token) throw new Error('WALLET_AUTH_CSRF_TOKEN_MISSING')
       headers['x-csrf-token'] = token
     }
