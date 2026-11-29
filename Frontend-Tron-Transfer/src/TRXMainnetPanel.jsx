@@ -73,8 +73,6 @@ export default function TRXMainnetPanel({ wallet, onConnect, activePage = 'home'
   const [deploymentResourcePreflight, setDeploymentResourcePreflight] = useState(null)
   const autoReadinessCheckKeyRef = useRef('')
   const [deploymentOperation, setDeploymentOperation] = useState(null)
-  const [deploymentConfirmationPhrase, setDeploymentConfirmationPhrase] = useState('')
-  const [broadcastConfirmationPhrase, setBroadcastConfirmationPhrase] = useState('')
   const [deploymentExecutionEnabled, setDeploymentExecutionEnabled] = useState(false)
   const [recentOperations, setRecentOperations] = useState([])
   const [sponsorAudit, setSponsorAudit] = useState(null)
@@ -154,7 +152,6 @@ export default function TRXMainnetPanel({ wallet, onConnect, activePage = 'home'
     setDeploymentReadiness(null)
     autoReadinessCheckKeyRef.current = ''
     setDeploymentOperation(null)
-    setDeploymentConfirmationPhrase('')
     setDeploymentExecutionEnabled(false)
   }, [walletReady])
 
@@ -315,7 +312,6 @@ export default function TRXMainnetPanel({ wallet, onConnect, activePage = 'home'
     }
     setDeploymentOperation(operation)
     setDeploymentConfirmationPhrase('')
-    setBroadcastConfirmationPhrase('')
     if (!deploymentExecutionEnabled) {
       setNotice('The deployment intent is durably prepared. Production execution gates remain disabled; no signature or broadcast was attempted.')
       return result
@@ -335,48 +331,37 @@ export default function TRXMainnetPanel({ wallet, onConnect, activePage = 'home'
     return broadcast
   })
 
-  const confirmDeployment = () => run('Signing and broadcasting the prepared TRӾ deployment with the Render Owner signer', async () => {
-    const operation = deploymentOperation
-    if (!operation?.operationId || !operation?.intentSha256) throw new Error('Prepare the exact deployment first.')
-    if (!deploymentExecutionEnabled) throw new Error('Deployment execution remains locked by the production safety gates.')
-    const confirmed = await wallet.authClient.apiRequest('/api/owner/deployment/confirm', {
-      method: 'POST', csrf: true,
-      body: { operationId: operation.operationId, intentSha256: operation.intentSha256, confirmationPhrase: operation.confirmationPhrase || 'CONFIRM TRӾ MAINNET DEPLOYMENT' },
-    })
-    const approval = confirmed.broadcastApproval
-    if (!approval?.transactionId || !approval?.confirmationPhrase) throw new Error('The Render Owner signer did not return a valid broadcast record.')
-    const broadcast = await wallet.authClient.apiRequest('/api/owner/deployment/broadcast', {
-      method: 'POST', csrf: true,
-      body: { operationId: operation.operationId, intentSha256: operation.intentSha256, transactionId: approval.transactionId, confirmationPhrase: approval.confirmationPhrase },
-    })
-    setDeploymentOperation(current => ({ ...current, ...(broadcast.deployment || {}), state: broadcast.deployment?.state || 'broadcast', transactionId: approval.transactionId, broadcastApproval: null, executionEnabled: true }))
-    setNotice(broadcast.message || 'The prepared deployment was signed and broadcast by the Render Owner signer.')
-    return broadcast
-  })
-
-  const broadcastApprovedDeployment = () => run('Broadcasting the already signed TRӾ deployment', async () => {
-    const approval = deploymentOperation?.broadcastApproval
-    if (!deploymentOperation?.operationId || !deploymentOperation?.intentSha256 || !approval?.transactionId) throw new Error('A signed deployment record is required.')
-    if (!deploymentExecutionEnabled) throw new Error('Mainnet broadcast remains locked by the production safety gates.')
-    const result = await wallet.authClient.apiRequest('/api/owner/deployment/broadcast', {
-      method: 'POST', csrf: true,
-      body: { operationId: deploymentOperation.operationId, intentSha256: deploymentOperation.intentSha256, transactionId: approval.transactionId, confirmationPhrase: approval.confirmationPhrase },
-    })
-    setDeploymentOperation(current => ({ ...current, ...(result.deployment || {}), broadcastApproval: null, executionEnabled: true }))
-    setNotice(result.message || 'The signed deployment was submitted once. Reconcile the original transaction ID.')
-    return result
-  })
-
   const refreshDeploymentStatus = () => run('Reconciling TRӾ deployment against solidified Mainnet', async () => {
     if (!deploymentOperation?.operationId) throw new Error('Prepare or recover a deployment operation first.')
     const result = await wallet.authClient.apiRequest('/api/owner/deployment/' + deploymentOperation.operationId)
-    const deployment = result.deployment || {}
-    setDeploymentOperation(current => ({ ...current, ...deployment, unsignedTransaction: result.unsignedTransaction || current?.unsignedTransaction || null, broadcastApproval: result.broadcastApproval || null, executionEnabled: deploymentExecutionEnabled }))
-    setBroadcastConfirmationPhrase(result.broadcastApproval?.confirmationPhrase || '')
-    const deployedAddress = deployment.contractAddress || deployment.contract_address
-    const transactionId = deployment.transactionId || deployment.transaction_id
-    if (deployment.state === 'confirmed' && deployedAddress) { setTokenAddress(deployedAddress); setLastTx(transactionId || ''); setSnapshot(null); setNotice('TRӾ deployment is solidified. The backend verified the exact transaction, runtime bytecode, Owner and token metadata.') }
-    else setNotice('Deployment state: ' + String(deployment.state || 'pending') + '. Automatic re-signing and rebroadcast are disabled.')
+    let deployment = result.deployment || {}
+    if (deployment.state === 'signed' && result.broadcastApproval?.transactionId && deploymentExecutionEnabled) {
+      const broadcast = await wallet.authClient.apiRequest('/api/owner/deployment/broadcast', {
+        method: 'POST', csrf: true,
+        body: {
+          operationId: deploymentOperation.operationId,
+          intentSha256: deploymentOperation.intentSha256,
+          transactionId: result.broadcastApproval.transactionId,
+          confirmationPhrase: result.broadcastApproval.confirmationPhrase,
+        },
+      })
+      deployment = broadcast.deployment || deployment
+      setDeploymentOperation(current => ({ ...current, ...deployment, broadcastApproval: null, executionEnabled: true }))
+      setNotice(broadcast.message || 'The already signed deployment was broadcast automatically. Solidified verification is pending.')
+    } else {
+      setDeploymentOperation(current => ({ ...current, ...deployment, unsignedTransaction: result.unsignedTransaction || current?.unsignedTransaction || null, broadcastApproval: null, executionEnabled: deploymentExecutionEnabled }))
+      const deployedAddress = deployment.contractAddress || deployment.contract_address
+      const transactionId = deployment.transactionId || deployment.transaction_id
+      if (deployment.state === 'confirmed' && deployedAddress) {
+        setTokenAddress(deployedAddress)
+        setLastTx(transactionId || '')
+        setSnapshot(null)
+        setNotice('TRӾ deployment is solidified. The backend verified the exact transaction, runtime bytecode, Owner and token metadata.')
+      } else {
+        setNotice('Deployment state: ' + String(deployment.state || 'pending') + '. An ambiguous or previously broadcast transaction is reconciled by its original transaction ID and is never automatically rebroadcast.')
+      }
+      setDeploymentOperation(current => ({ ...current, ...deployment, broadcastApproval: null, executionEnabled: deploymentExecutionEnabled }))
+    }
     return deployment
   })
 
