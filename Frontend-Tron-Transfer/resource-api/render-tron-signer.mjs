@@ -44,7 +44,6 @@ export function assertRenderSignerConfiguration({ role, env = process.env, enabl
   if (derivedOwner !== ownerAddress) fail('RENDER_OWNER_SIGNER_ADDRESS_MISMATCH', 503)
   if (derivedSponsor !== sponsorAddress) fail('RENDER_SPONSOR_SIGNER_ADDRESS_MISMATCH', 503)
 
-  const config = ROLE_CONFIG[role]
   return Object.freeze({
     role,
     expectedAddress: role === 'owner' ? ownerAddress : sponsorAddress,
