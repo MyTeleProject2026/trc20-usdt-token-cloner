@@ -14,9 +14,9 @@ Status: feature-branch acceptance record. This document describes the unified ap
 
 ## CI and non-broadcast signer acceptance
 
-Latest verified feature-branch commit at the time of this record: `2aeab3797e477df79c5ad9ef8b1a86db1c46db0e`.
+Latest code-and-test commit: `82d4408fea526941726abca4154529edc39583bf`. The subsequent feature-branch commits update acceptance documentation only.
 
-The three latest GitHub Actions workflows passed on that same commit:
+The three GitHub Actions workflows passed on the code-and-test commit:
 
 - Tron Transfer Frontend: run 46439772377
 - TRӾ Owner Admin Frontend CI: run 46439771122
