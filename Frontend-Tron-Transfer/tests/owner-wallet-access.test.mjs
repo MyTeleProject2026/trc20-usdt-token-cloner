@@ -24,14 +24,18 @@ test('one application session is restored and shared with the Sponsor workspace'
   assert.match(sponsor, /sponsorAuth\.session\(\)/)
   assert.match(sponsor, /onLogout/)
   assert.doesNotMatch(sponsor, /sharedOwnerPassword|unlockSponsorWalletVault|signSponsorTransaction|wallet\.privateKey/)
+  assert.doesNotMatch(sponsor, /while this workspace is unlocked|Sponsor wallet is unlocked|Sponsor identity locked/)
+
 })
 
 test('Owner operations use the Render backend signer and have no separate confirmation control', async () => {
   const panel = await read('TRXMainnetPanel.jsx')
   assert.match(panel, /automaticExecutionEnabled/)
-  assert.match(panel, /automaticExecutionEnabled/)
   assert.match(panel, /autoExecute: true/)
-  assert.doesNotMatch(panel, /\.trx\.sign\(|runLocalSignerAcceptance|Confirm exact operation &amp; submit/)
+  assert.match(panel, /\/api\/owner\/operations\//)
+  assert.match(panel, /\/confirm/)
+  assert.doesNotMatch(panel, /\.trx\.sign\(|runLocalSignerAcceptance|Confirm exact operation &amp; submit|The Owner wallet signs locally|transaction-specific phrase is required/)
+
 })
 
 test('Sponsor operations are prepared, signed and broadcast by the Render backend without a local wallet', async () => {
