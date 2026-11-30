@@ -32,6 +32,8 @@ test('Owner operations use the Render backend signer and have no separate confir
   const panel = await read('TRXMainnetPanel.jsx')
   assert.match(panel, /automaticExecutionEnabled/)
   assert.match(panel, /autoExecute: true/)
+  assert.match(panel, /Send native TRX/)
+  assert.match(panel, /Send official USDT/)
   assert.match(panel, /\/api\/owner\/operations\//)
   assert.match(panel, /\/confirm/)
   assert.doesNotMatch(panel, /\.trx\.sign\(|runLocalSignerAcceptance|Confirm exact operation &amp; submit|The Owner wallet signs locally|transaction-specific phrase is required/)
