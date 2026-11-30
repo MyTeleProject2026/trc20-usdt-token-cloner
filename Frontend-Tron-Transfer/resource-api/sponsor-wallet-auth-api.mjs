@@ -115,18 +115,17 @@ export function createSponsorWalletAuthApi({ env = process.env, database, send, 
           send(res, 200, { success: true, enrolled: Boolean(result.rows[0]), network: 'TRON Mainnet' }, origin); return true
         }
         if (url.pathname === '/api/wallet-auth/sponsor/enroll' && req.method === 'POST') {
-          const input = await body(req)
-          const bootstrap = String(env.TRON_SPONSOR_ENROLLMENT_TOKEN || '')
-          const presented = String(req.headers['x-sponsor-enrollment-token'] || '')
-          const tokenValid = bootstrap.length >= 32 && safeEqual(bootstrap, presented)
-          if (!tokenValid) {
-            await audit(db, 'enrollment_rejected', 'denied')
-            send(res, 403, { success: false, error: 'SPONSOR_ENROLLMENT_NOT_AUTHORIZED' }, origin); return true
+          // One-time Sponsor identity enrollment is authorized by the same
+          // authenticated Owner application session; no second workspace
+          // password or separate enrollment token is required.
+          const ownerSession = await authenticateOwnerSessionForSponsorEnrollment(req, true)
+          if (!ownerSession) {
+            await audit(db, 'enrollment_rejected', 'denied', { reason: 'application-session-required' })
+            send(res, 401, { success: false, error: 'APPLICATION_SESSION_REQUIRED' }, origin); return true
           }
           const report = identity()
           if (!report.sponsor.ready || !report.owner.ready || !report.identitiesDistinct) { send(res, 503, { success: false, error: 'OWNER_SPONSOR_IDENTITY_SEPARATION_REQUIRED' }, origin); return true }
-          const ownerSession = await authenticateOwnerSessionForSponsorEnrollment(req)
-          if (!ownerSession || ownerSession.address !== report.owner.address) { send(res, 401, { success: false, error: 'OWNER_ADMIN_SESSION_REQUIRED' }, origin); return true }
+          if (ownerSession.address !== report.owner.address) { send(res, 401, { success: false, error: 'OWNER_ADMIN_SESSION_REQUIRED' }, origin); return true }
           const sponsorVerifier = await hashWalletPassword(randomBytes(32).toString('base64url'))
           const client = await db.connect()
           try {
