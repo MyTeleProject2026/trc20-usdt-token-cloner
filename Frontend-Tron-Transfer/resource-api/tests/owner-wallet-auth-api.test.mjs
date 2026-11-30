@@ -123,8 +123,8 @@ test('application-session authentication rejects expired or revoked database ses
     headers: { cookie: 'tron_app_session=' + secrets.sessionToken },
   })
   assert.equal(session, null)
-  assert.match(queryText, /s\\.revoked_at IS NULL/)
-  assert.match(queryText, /s\\.expires_at>now\\(\\)/)
+  assert.match(queryText, /s\.revoked_at IS NULL/)
+  assert.match(queryText, /s\.expires_at>now\(\)/)
 })
 
 test('mutating application-session authentication rejects an unapproved Origin even with a valid CSRF proof', async () => {
