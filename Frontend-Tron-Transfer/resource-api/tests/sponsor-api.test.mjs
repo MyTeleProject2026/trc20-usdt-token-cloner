@@ -1485,7 +1485,7 @@ test('Sponsor ledger release requires Owner Admin, explicit release flag and eve
   assert.ok(blockedResult.payload.writesReleaseChecks.some(check => check.id === 'explicit-release-flag' && check.state === 'blocked'))
 
   const unenrolledDb = sponsorControlDatabase(true, false)
-  const unenrolled = setup({ database: unenrolledDb.database, databaseUrl, expectedDatabaseIdentitySha256, engine: releaseReadySponsorEngine() })
+  const unenrolled = setup({ database: unenrolledDb.database, databaseUrl, expectedDatabaseIdentitySha256, engine: releaseReadySponsorEngine(), managedSigner: { async signPreparedTransaction() { return { signerAddress: SPONSOR, signedTransaction: {} } } } })
   unenrolled.env.SPONSOR_WRITES_RELEASE_ENABLED = 'true'
   const unenrolledResult = await call(unenrolled.api, 'POST', '/api/sponsor/ledger/release', {
     confirm: 'ENABLE_SPONSOR_MAINNET_WRITES',
@@ -1495,7 +1495,7 @@ test('Sponsor ledger release requires Owner Admin, explicit release flag and eve
   assert.equal(unenrolledDb.state().updateCount, 0)
 
   const db = sponsorControlDatabase(true)
-  const ready = setup({ database: db.database, databaseUrl, expectedDatabaseIdentitySha256, engine: releaseReadySponsorEngine() })
+  const ready = setup({ database: db.database, databaseUrl, expectedDatabaseIdentitySha256, engine: releaseReadySponsorEngine(), managedSigner: { async signPreparedTransaction() { return { signerAddress: SPONSOR, signedTransaction: {} } } } })
   ready.env.SPONSOR_WRITES_RELEASE_ENABLED = 'true'
   const result = await call(ready.api, 'POST', '/api/sponsor/ledger/release', {
     confirm: 'ENABLE_SPONSOR_MAINNET_WRITES',
