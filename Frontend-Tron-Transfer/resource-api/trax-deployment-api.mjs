@@ -156,12 +156,14 @@ export function createTRAXDeploymentApi({
       return send(res, 200, {
         success: true, network: 'TRON Mainnet', ownerAddress: session.address,
         executionEnabled: mainnetEnabled(),
-        automaticExecutionEnabled: env.TRON_MANAGED_AUTO_EXECUTION_ENABLED === 'true' && env.TRON_RENDER_SIGNING_ENABLED === 'true' && env.TRON_KMS_SIGNING_ENABLED !== 'true' && typeof managedSigner?.signPreparedTransaction === 'function',
-        signerCustody: env.TRON_RENDER_SIGNING_ENABLED === 'true' ? 'render-owner-server-secret'
+        signerCustody: env.TRON_RENDER_SIGNING_ENABLED === 'true' && env.TRON_KMS_SIGNING_ENABLED !== 'true' ? 'render-owner-server-secret'
           : 'render-server-signer-unavailable',
-        managedSigningEnabled: env.TRON_RENDER_SIGNING_ENABLED === 'true' && env.TRON_KMS_SIGNING_ENABLED !== 'true',
+        managedSigningEnabled: env.TRON_RENDER_SIGNING_ENABLED === 'true' && env.TRON_KMS_SIGNING_ENABLED !== 'true'
+          && typeof managedSigner?.signPreparedTransaction === 'function',
         walletSignatureRequired: false,
-        automaticExecutionEnabled: env.TRON_MANAGED_AUTO_EXECUTION_ENABLED === 'true' && env.TRON_RENDER_SIGNING_ENABLED === 'true' && env.TRON_KMS_SIGNING_ENABLED !== 'true',
+        automaticExecutionEnabled: env.TRON_MANAGED_AUTO_EXECUTION_ENABLED === 'true'
+          && env.TRON_RENDER_SIGNING_ENABLED === 'true' && env.TRON_KMS_SIGNING_ENABLED !== 'true'
+          && typeof managedSigner?.signPreparedTransaction === 'function',
         artifact: artifact ? {
           contractName: artifact.contractName, compiler: artifact.compiler,
           sourceSha256: artifact.sourceSha256, creationBytecodeSha256: artifact.creationBytecodeSha256,
@@ -536,7 +538,7 @@ export function createTRAXDeploymentApi({
       }
       return send(res, 201, {
         success: true, replay: false, deployment: inserted.rows[0],
-        intent, intentSha256, unsignedTransaction: unsigned, walletSignatureRequired: true,
+        intent, intentSha256, unsignedTransaction: unsigned, walletSignatureRequired: false,
         preflight: { estimate, resources: resource, ownerBalanceSun: balanceSun, budget },
         operationId: inserted.rows[0].operation_id,
         executionEnabled: mainnetEnabled(),
