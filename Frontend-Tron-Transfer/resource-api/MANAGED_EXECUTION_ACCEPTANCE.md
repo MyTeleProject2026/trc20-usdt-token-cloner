@@ -94,7 +94,7 @@ Read-only checks were made against Neon project `Tron Transfer Resources Databas
 
 - Production branch `br-proud-mud-bexgns9g` is `ready` and protected.
 - Daily automatic snapshots are scheduled at 03:00 UTC with 35-day retention. The latest listed production snapshot is `snap-tiny-flower-begeifq3`, created 2026-11-30 03:03:02 UTC.
-- Production has 12 migration-ledger rows. The live session table contains the nullable UUID `session_group_id` column and the active-group index.
+- Production has 12 migration-ledger rows. All 12 checksums were independently recomputed from the current feature-branch SQL migration files and matched the production ledger exactly, including `20261128_shared_owner_sponsor_session_groups.sql`. The live session table contains the nullable UUID `session_group_id` column and the active-group index.
 - The exact schema-fingerprint SQL from the feature branch migration runner returns `affaf989f3f11eb410ed016f4eafa9ef327654b5a41ffeb905d204037097c6e5` on production, matching the current source constant.
 - The existing restore branch `br-dawn-butterfly-beel3xrt` was restored from the 2026-11-26 snapshot. It has 11 migration rows, lacks the `20261128_shared_owner_sponsor_session_groups.sql` row and `session_group_id` column, and returns the older fingerprint `d791bd80a73d966365e717ac7f72e1525f4df1c2fac1d0096c2f8aea5c5ad8ea`. It is therefore not a valid restore acceptance for the current production schema.
 - A new restore from the latest 2026-11-30 snapshot was attempted without finalizing or replacing production. Neon rejected creation because the project is at its root-branch limit. No branch was deleted and no production data or schema was changed.
