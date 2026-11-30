@@ -113,7 +113,7 @@ test('Sponsor identity enrollment uses the shared application session, not a sec
 test('Application logout clears Sponsor workspace state without a separate Sponsor logout', () => {
   assert.match(source, /const lockWallet = useCallback\(\(\) => \{ onLogout\(\) \}/)
   assert.match(source, /Sign out of application/)
-  assert.match(source, /Application session inactive · Sponsor identity locked/)
+  assert.match(source, /Application session inactive · Sponsor workspace unavailable/)
   assert.doesNotMatch(source, /sponsorAuth\.logout\(|revokeSponsorSession|revokeOtherSponsorSessions/)
 })
 
