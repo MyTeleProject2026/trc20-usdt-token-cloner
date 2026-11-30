@@ -36,6 +36,23 @@ test('enrollment token is sent only in the role-specific header, never the body 
   assert.equal(call.url.includes('one-time-enrollment-secret'), false)
 })
 
+test('Sponsor enrollment uses the shared application CSRF cookie without an enrollment token', async () => {
+  let call
+  const api = createManagedWalletAuthClient({
+    role: 'sponsor', apiBaseUrl: 'https://api.test',
+    cookieReader: () => 'tron_app_csrf=application-csrf',
+    fetchImpl: async (url, options) => {
+      call = { url, options }
+      return response(201, { success: true, role: 'sponsor' })
+    },
+  })
+  await api.enrollWithApplicationSession()
+  assert.equal(call.url, 'https://api.test/api/wallet-auth/sponsor/enroll')
+  assert.equal(call.options.headers['x-csrf-token'], 'application-csrf')
+  assert.equal(call.options.headers['x-sponsor-enrollment-token'], undefined)
+  assert.deepEqual(JSON.parse(call.options.body), {})
+})
+
 test('Owner login normalizes and submits the configured email identifier with the password', async () => {
   let call
   const api = createManagedWalletAuthClient({ role: 'owner', apiBaseUrl: 'https://api.test', fetchImpl: async (url, options) => {
