@@ -99,6 +99,7 @@ function setup({ database = fakeDatabase(), applicationSession = true } = {}) {
     authenticateApplicationSession: async (_req, options = {}) => {
       calls.push(options)
       if (!applicationSession) return null
+      if (options.requireCsrf && (req.headers?.['x-csrf-token'] !== csrf || req.headers?.origin !== 'https://tron-transfer.onrender.com')) return null
       return { address: owner, sessionId: 17, csrfHash }
     },
     send: (res, status, payload) => { res.writeHead(status); res.end(JSON.stringify(payload)) },
@@ -179,18 +180,20 @@ test('Sponsor workspace logout does not revoke or clear the application-wide ses
 test('Sponsor enrollment binds the configured address without creating a Sponsor password session', async () => {
   const database = fakeDatabase({ enrolled: false })
   database.state.ownerSession.token_hash = createHash('sha256').update('application-session-token').digest('hex')
-  const { api } = setup({ database })
+  const { api, calls } = setup({ database })
   const res = response()
   await api.handle(
     request('POST', {
       cookie: 'tron_app_session=application-session-token; tron_app_csrf=' + csrf,
-      'x-sponsor-enrollment-token': bootstrap,
-    }, { currentPassword: '', password: '' }),
+      origin: 'https://tron-transfer.onrender.com',
+      'x-csrf-token': csrf,
+    }),
     res,
     new URL('https://api.test/api/wallet-auth/sponsor/enroll'),
     'https://tron-transfer.onrender.com',
   )
   assert.equal(res.status, 201, res.body)
+  assert.equal(calls.at(-1).requireCsrf, true)
   assert.equal(database.state.account.wallet_address, sponsor)
   assert.notEqual(database.state.account.password_hash, 'owner-hash')
   assert.equal(database.state.sessions.length, 0)
