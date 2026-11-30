@@ -513,7 +513,7 @@ test('managed Owner Admin authorization for Sponsor bootstrap requires the CSRF-
 
   const accepted = await call(api, 'POST', '/api/sponsor/ledger/bootstrap', body, 'application-session-fixture', '', {
     headers: {
-      cookie: 'tron_app_session=application-session',
+      cookie: 'tron_app_session=application-session; tron_app_csrf=application-csrf-proof',
       'x-csrf-token': 'application-csrf-proof',
       origin: 'https://tron-transfer.onrender.com',
     },
@@ -1475,7 +1475,7 @@ test('Sponsor ledger release requires Owner Admin, explicit release flag and eve
   const databaseUrl = 'postgres://test_user:test_password@ep-test.ap-southeast-1.aws.neon.tech/sponsor?sslmode=require'
   const expectedDatabaseIdentitySha256 = sponsorDatabaseConnectionInfo({ DATABASE_URL: databaseUrl }).identityFingerprint
   const blockedDb = sponsorControlDatabase(true)
-  const blocked = setup({ database: blockedDb.database, databaseUrl, expectedDatabaseIdentitySha256, engine: releaseReadySponsorEngine() })
+  const blocked = setup({ database: blockedDb.database, databaseUrl, expectedDatabaseIdentitySha256, engine: releaseReadySponsorEngine(), managedSigner: { async signPreparedTransaction() { return { signerAddress: SPONSOR, signedTransaction: {} } } } })
   const blockedResult = await call(blocked.api, 'POST', '/api/sponsor/ledger/release', {
     confirm: 'ENABLE_SPONSOR_MAINNET_WRITES',
   })
