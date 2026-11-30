@@ -99,7 +99,7 @@ function setup({ database = fakeDatabase(), applicationSession = true } = {}) {
     authenticateApplicationSession: async (_req, options = {}) => {
       calls.push(options)
       if (!applicationSession) return null
-      if (options.requireCsrf && (req.headers?.['x-csrf-token'] !== csrf || req.headers?.origin !== 'https://tron-transfer.onrender.com')) return null
+      if (options.requireCsrf && (_req.headers?.['x-csrf-token'] !== csrf || _req.headers?.origin !== 'https://tron-transfer.onrender.com')) return null
       return { address: owner, sessionId: 17, csrfHash }
     },
     send: (res, status, payload) => { res.writeHead(status); res.end(JSON.stringify(payload)) },
