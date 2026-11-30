@@ -77,7 +77,10 @@ export function createManagedWalletAuthClient({
   return Object.freeze({
     role: walletRole,
     status: () => request('/status'),
-    enroll: () => request('/enroll', { method: 'POST', body: {}, csrf: true }),
+    enroll: (password, enrollmentToken, currentPassword) => request('/enroll', {
+      method: 'POST', body: { password, currentPassword }, enrollmentToken,
+    }),
+    enrollWithApplicationSession: () => request('/enroll', { method: 'POST', body: {}, csrf: true }),
     login: (password, email) => request('/login', { method: 'POST', body: { password, ...(typeof email === 'string' && email.trim() ? { email: email.trim().toLowerCase() } : {}) } }),
     session: () => request('/session'),
     signerIdentity: () => request('/signer-identity', { csrf: true }),
