@@ -439,7 +439,7 @@ export default function SponsorWalletManager({ activePage = 'sponsor', onNavigat
       if (!ADDRESS_PATTERN.test(configuredSponsor) || !ADDRESS_PATTERN.test(configuredOwner) || configuredSponsor === configuredOwner) throw new Error('OWNER_SPONSOR_IDENTITY_SEPARATION_REQUIRED')
       const ownerSession = await ownerAuth.session()
       if (!ownerSession?.success || ownerSession.address !== configuredOwner) throw new Error('OWNER_ADMIN_SESSION_REQUIRED')
-      const result = await sponsorAuth.enroll()
+      const result = await sponsorAuth.enrollWithApplicationSession()
       const session = await sponsorAuth.session()
       if (result?.address !== configuredSponsor || session?.address !== configuredSponsor) {
         throw new Error('SPONSOR_ENROLLED_ADDRESS_MISMATCH')
