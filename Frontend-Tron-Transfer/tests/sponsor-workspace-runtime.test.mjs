@@ -102,20 +102,15 @@ test('Owner Admin ledger controls reuse the same application session and retain 
   assert.doesNotMatch(source, /Owner Admin password|Owner Admin password re-entry|Sponsor account password/)
 })
 
-test('Sponsor identity enrollment is a one-time setup token, not a second account login', () => {
-  const start = source.indexOf('async function enrollSponsorWallet()')
-  const end = source.indexOf('useEffect(() => {', start)
-  assert.ok(start >= 0 && end > start)
-  const enrollment = source.slice(start, end)
-  assert.match(enrollment, /one-time bootstrap token/)
-  assert.match(enrollment, /ownerAuth\.session\(\)/)
-  assert.match(enrollment, /sponsorAuth\.enroll\('', sponsorEnrollmentToken\.trim\(\), ''\)/)
-  assert.match(enrollment, /sponsorAuth\.session\(\)/)
-  assert.doesNotMatch(enrollment, /sponsorAuth\.login\(|password:/)
-  assert.match(source, /One-time Sponsor enrollment token/)
-  assert.match(source, /Sponsor has no separate password login/)
+test('Sponsor identity enrollment uses the shared application session, not a second credential', async () => {
+  const source = await read('src/SponsorWalletManager.jsx')
+  const match = source.match(/async function enrollSponsorWallet\(\) \{([\s\S]*?)\n  \}/)
+  assert.ok(match)
+  assert.match(match[1], /ownerAuth\.session\(\)/)
+  assert.match(match[1], /sponsorAuth\.enrollWithApplicationSession\(\)/)
+  assert.doesNotMatch(match[1], /sponsorEnrollmentToken|bootstrap token|enrollment-token/)
+  assert.match(source, /shared application session authorizes this setup/i)
 })
-
 test('Application logout clears Sponsor workspace state without a separate Sponsor logout', () => {
   assert.match(source, /const lockWallet = useCallback\(\(\) => \{ onLogout\(\) \}/)
   assert.match(source, /Sign out of application/)
