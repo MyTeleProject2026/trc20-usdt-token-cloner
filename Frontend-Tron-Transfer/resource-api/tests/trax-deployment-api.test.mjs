@@ -60,6 +60,9 @@ test('deployment readiness reports artifact and ledger gates without signing or 
  assert.equal(replies[0].payload.readyForPreparation,true)
  assert.equal(replies[0].payload.signerCustody,'render-server-signer-unavailable')
  assert.equal(replies[0].payload.executionEnabled,false)
+ assert.equal(replies[0].payload.walletSignatureRequired,false)
+ assert.equal(replies[0].payload.automaticExecutionEnabled,false)
+ assert.equal(Object.keys(replies[0].payload).filter(key=>key==='automaticExecutionEnabled').length,1)
 })
 test('deployment readiness and confirmation block a mismatched database identity', async()=>{
  const {api,replies}=make({env:{OWNER_ADMIN_EXPECTED_DATABASE_IDENTITY_SHA256:'f'.repeat(64)}})
