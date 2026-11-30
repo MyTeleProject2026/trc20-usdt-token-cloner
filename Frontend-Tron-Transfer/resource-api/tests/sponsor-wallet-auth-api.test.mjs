@@ -177,6 +177,25 @@ test('Sponsor workspace logout does not revoke or clear the application-wide ses
   assert.equal(res.headers['set-cookie'], undefined)
 })
 
+test('Sponsor identity enrollment is rejected without the shared application CSRF proof', async () => {
+  const database = fakeDatabase({ enrolled: false })
+  database.state.ownerSession.token_hash = createHash('sha256').update('application-session-token').digest('hex')
+  const { api } = setup({ database })
+  const res = response()
+  await api.handle(
+    request('POST', {
+      cookie: 'tron_app_session=application-session-token; tron_app_csrf=' + csrf,
+      origin: 'https://tron-transfer.onrender.com',
+    }),
+    res,
+    new URL('https://api.test/api/wallet-auth/sponsor/enroll'),
+    'https://tron-transfer.onrender.com',
+  )
+  assert.equal(res.status, 401)
+  assert.equal(JSON.parse(res.body).error, 'APPLICATION_SESSION_REQUIRED')
+  assert.equal(database.state.account, null)
+})
+
 test('Sponsor enrollment binds the configured address without creating a Sponsor password session', async () => {
   const database = fakeDatabase({ enrolled: false })
   database.state.ownerSession.token_hash = createHash('sha256').update('application-session-token').digest('hex')
