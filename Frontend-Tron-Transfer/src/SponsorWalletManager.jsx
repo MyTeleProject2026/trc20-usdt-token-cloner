@@ -177,7 +177,6 @@ function CenterToast({ toast, onClose }) {
 export default function SponsorWalletManager({ activePage = 'sponsor', onNavigate = () => {}, onRequestOwnerLogin = () => {}, onLogout = () => {}, workspaceActive = true }) {
   const [wallet, setWallet] = useState(null)
   const [managedSponsorAddress, setManagedSponsorAddress] = useState('')
-  const [sponsorEnrollmentToken, setSponsorEnrollmentToken] = useState('')
   const [applicationCsrfToken, setApplicationCsrfToken] = useState('')
   const refreshCooldownUntil = useRef(0)
   const sponsorAuth = useMemo(() => createManagedWalletAuthClient({ role: 'sponsor', apiBaseUrl: RESOURCE_API }), [])
@@ -430,18 +429,17 @@ export default function SponsorWalletManager({ activePage = 'sponsor', onNavigat
   }
 
   async function enrollSponsorWallet() {
-    if (busy || sponsorEnrollmentToken.trim().length < 32) return
+    if (busy) return
     setBusy(true)
     try {
-      // One-time identity enrollment uses the application session and a
-      // one-time bootstrap token; Sponsor has no separate password login.
+      // One-time identity enrollment is authorized by the shared application session.
       const status = await sponsorApiRequest('/api/sponsor/status')
       const configuredSponsor = typeof status?.sponsorAddress === 'string' ? status.sponsorAddress : ''
       const configuredOwner = typeof status?.ownerAddress === 'string' ? status.ownerAddress : ''
       if (!ADDRESS_PATTERN.test(configuredSponsor) || !ADDRESS_PATTERN.test(configuredOwner) || configuredSponsor === configuredOwner) throw new Error('OWNER_SPONSOR_IDENTITY_SEPARATION_REQUIRED')
       const ownerSession = await ownerAuth.session()
       if (!ownerSession?.success || ownerSession.address !== configuredOwner) throw new Error('OWNER_ADMIN_SESSION_REQUIRED')
-      const result = await sponsorAuth.enroll('', sponsorEnrollmentToken.trim(), '')
+      const result = await sponsorAuth.enroll()
       const session = await sponsorAuth.session()
       if (result?.address !== configuredSponsor || session?.address !== configuredSponsor) {
         throw new Error('SPONSOR_ENROLLED_ADDRESS_MISMATCH')
@@ -450,7 +448,6 @@ export default function SponsorWalletManager({ activePage = 'sponsor', onNavigat
       setManagedSponsorAddress(session.address)
       setWallet({ address: session.address, managedSession: true, signerType: 'render-server-managed' })
       setApplicationCsrfToken(session.csrfToken || '')
-      setSponsorEnrollmentToken('')
       setSnapshot(null)
       recordSecurityEvent(session.address, 'Sponsor role enrolled', 'The existing Sponsor identity was enrolled under the authenticated Owner Admin session.')
       notify('success', 'Sponsor workspace enrolled', 'The Sponsor identity is now available through the same application session. Its private key remains exclusively in Render backend secrets.')
@@ -1040,9 +1037,8 @@ export default function SponsorWalletManager({ activePage = 'sponsor', onNavigat
         ? <p className="sponsor-warning">Sponsor identity enrollment status could not be verified. Refresh the workspace before proceeding.</p>
         : saved === false
           ? <>
-              <p className="sponsor-muted">The configured Sponsor identity needs one-time enrollment. This is an identity setup token, not a second password or recurring workspace login.</p>
-              <label className="sponsor-field">One-time Sponsor enrollment token<input type="password" value={sponsorEnrollmentToken} onChange={event => setSponsorEnrollmentToken(event.target.value)} autoComplete="off" minLength={32}/></label>
-              <div className="sponsor-actions"><button type="button" className="sponsor-primary" disabled={busy || sponsorEnrollmentToken.trim().length < 32} onClick={() => void enrollSponsorWallet()}>{busy ? 'Enrolling…' : 'Enroll configured Sponsor identity'}</button></div>
+              <p className="sponsor-muted">The configured Sponsor identity needs one-time enrollment. Your existing application session authorizes this setup; no second password or enrollment token is required.</p>
+              <div className="sponsor-actions"><button type="button" className="sponsor-primary" disabled={busy || !ownerAdminReady} onClick={() => void enrollSponsorWallet()}>{busy ? 'Enrolling…' : 'Enroll configured Sponsor identity'}</button></div>
             </>
           : <p className="sponsor-muted">The Sponsor identity is enrolled. Sign in once through the application login to restore this workspace. No local wallet import or unlock is required.</p>}
       <p className="sponsor-security-note"><ShieldCheck/> Owner and Sponsor private keys remain separate Render backend secrets. This application session holds only the application session; Neon stores session, ledger and audit records, never private keys.</p>
