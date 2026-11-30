@@ -60,7 +60,7 @@ function intentMessage(value) {
     'Idempotency key: ' + value.idempotencyKey,
     'Expires: ' + new Date(value.expiresAt).toISOString(),
     'This message authorizes only the exact Sponsor operation above. It is not a TRON transaction.',
-  ].join('\\n')
+  ].join('\n')
 }
 
 function sponsorLedgerDurabilityVerified(env = process.env) {
