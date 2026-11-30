@@ -6,6 +6,7 @@ import { normalizePostgresTlsMode } from '../scripts/sponsor-ledger-database-ide
 
 const SPONSOR = 'TNPeeaaFB7K9cmo4uQpcU32zGK8G1NYqeL'
 const OWNER = 'TNj5wv4bC5bYTrYWBLPmcxUPRRdx9GRVwp'
+const SECRET = 'test-session-secret-with-at-least-thirty-two-bytes'
 const SPONSOR_LEDGER_MIGRATION_SHA256 = 'cb2f2a8e1eba285dc196dbc904c68996bdaf64b9c11d80bd56a87a5866d5d32a'
 const SIGNATURE = 'a'.repeat(130)
 const APPLICATION_SESSION_FIXTURE = 'application-session-fixture'
