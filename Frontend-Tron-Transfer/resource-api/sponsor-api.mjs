@@ -47,6 +47,22 @@ function validAddress(value) {
   const checksum = createHash('sha256').update(createHash('sha256').update(body).digest()).digest().subarray(0, 4)
   return checksum.equals(payload.subarray(21))
 }
+function intentMessage(value) {
+  return [
+    'TRON TRANSFER SPONSOR TRANSACTION AUTHORIZATION',
+    'Network: TRON Mainnet',
+    'Sponsor: ' + value.sponsorAddress,
+    'Configured Owner: ' + value.ownerAddress,
+    'Recipient: ' + value.recipientAddress,
+    'Operation: ' + value.operation,
+    'Resource: ' + value.resource,
+    'Amount (sun): ' + value.amountSun,
+    'Idempotency key: ' + value.idempotencyKey,
+    'Expires: ' + new Date(value.expiresAt).toISOString(),
+    'This message authorizes only the exact Sponsor operation above. It is not a TRON transaction.',
+  ].join('\\n')
+}
+
 function sponsorLedgerDurabilityVerified(env = process.env) {
   return env.SPONSOR_LEDGER_DURABLE === 'true'
     && env.SPONSOR_LEDGER_BACKUP_VERIFIED === 'true'
