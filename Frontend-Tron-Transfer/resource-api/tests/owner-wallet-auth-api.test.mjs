@@ -106,6 +106,48 @@ test('Owner application session uses the shared CSRF cookie and ignores legacy S
   assert.equal(rejected, null)
 })
 
+test('application-session authentication rejects expired or revoked database sessions', async () => {
+  const secrets = createWalletSessionSecrets()
+  let queryText = ''
+  const database = {
+    async query(sql) {
+      if (sql.includes('SELECT s.session_id')) {
+        queryText = sql
+        return { rows: [] }
+      }
+      return { rowCount: 1, rows: [] }
+    },
+  }
+  const api = createOwnerWalletAuthApi({ env: {}, database, send() {} })
+  const session = await api.authenticateRequest({
+    headers: { cookie: 'tron_app_session=' + secrets.sessionToken },
+  })
+  assert.equal(session, null)
+  assert.match(queryText, /s\\.revoked_at IS NULL/)
+  assert.match(queryText, /s\\.expires_at>now\\(\\)/)
+})
+
+test('mutating application-session authentication rejects an unapproved Origin even with a valid CSRF proof', async () => {
+  const secrets = createWalletSessionSecrets()
+  const database = {
+    async query(sql) {
+      if (sql.includes('SELECT s.session_id')) {
+        return { rows: [{ session_id: 8, csrf_hash: secrets.csrfHash, wallet_address: address }] }
+      }
+      return { rowCount: 1, rows: [] }
+    },
+  }
+  const api = createOwnerWalletAuthApi({ env: {}, database, send() {} })
+  const session = await api.authenticateRequest({
+    headers: {
+      cookie: 'tron_app_session=' + secrets.sessionToken,
+      origin: 'https://untrusted.example',
+      'x-csrf-token': secrets.csrfToken,
+    },
+  }, { requireCsrf: true })
+  assert.equal(session, null)
+})
+
 test('Owner and Sponsor identity checks are address-only and never read backend wallet private keys', () => {
   const ownerAddress = address
   const sponsorAddress = 'TSPz5ULCfd4zbMUCfF337KWyia8F1F5kYR'
