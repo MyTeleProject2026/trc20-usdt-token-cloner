@@ -197,7 +197,7 @@ export default function App() {
             <button type="button" className={sponsorWorkspace ? 'active sponsor' : ''} aria-current={sponsorWorkspace ? 'page' : undefined} aria-pressed={sponsorWorkspace} onClick={() => setActivePage('sponsor')}><Wallet size={14}/> Sponsor</button>
           </div>
           <span className="trax-mainnet-badge"><i/> TRON MAINNET <b>·</b> {sponsorWorkspace ? "SPONSOR" : "OWNER"}</span><span className="trax-session-state"><i/>{wallet ? 'APPLICATION SESSION ACTIVE' : 'SIGN-IN REQUIRED'}</span>
-          {!sponsorWorkspace && (wallet ? <><button type="button" className="trax-topbar-security" onClick={() => setOwnerSecurityOpen(true)}>Account security</button><button type="button" className="trax-topbar-wallet" onClick={lockWallet}><Wallet size={15}/>{wallet.address.slice(0,7)}…{wallet.address.slice(-5)} · Lock Owner</button></> : <button type="button" className="trax-topbar-connect" onClick={connectWallet}>Sign in</button>)}
+          {!sponsorWorkspace && (wallet ? <><button type="button" className="trax-topbar-security" onClick={() => setOwnerSecurityOpen(true)}>Account security</button><button type="button" className="trax-topbar-wallet" onClick={lockWallet}><Wallet size={15}/>{wallet.address.slice(0,7)}…{wallet.address.slice(-5)} · Sign out</button></> : <button type="button" className="trax-topbar-connect" onClick={connectWallet}>Sign in</button>)}
         </div>
       </header>
       <main id="trax-workspace-main" className="trax-admin-content" tabIndex={-1}>
@@ -208,7 +208,7 @@ export default function App() {
       </main>
       {ownerAccessOpen && <OwnerWalletAccess onUnlock={acceptOwnerWallet} onClose={() => setOwnerAccessOpen(false)}/>}
       {ownerSecurityOpen && wallet && <div className="owner-security-modal-backdrop" role="dialog" aria-modal="true" aria-label="Owner account security" onMouseDown={event => { if (event.target === event.currentTarget) setOwnerSecurityOpen(false) }}><div className="owner-security-modal"><button type="button" className="owner-security-modal-close" onClick={() => setOwnerSecurityOpen(false)}>Close</button><OwnerAccountSecurity wallet={wallet} onConnect={connectWallet}/></div></div>}
-    <footer className="trax-admin-footer">TRON TRANSFER · ROLE-SEPARATED LOCAL SIGNING · TRON MAINNET</footer>
+    <footer className="trax-admin-footer">TRON TRANSFER · SHARED APPLICATION AUTH · RENDER-MANAGED SIGNING · TRON MAINNET</footer>
     </div>
     <MobileNavBar items={visibleNavItems} activePage={activePage} onNavigate={setActivePage} workspace={sponsorWorkspace ? "sponsor" : "owner"}/>
   </div>
