@@ -136,6 +136,140 @@
           "checkedAt": "2026-11-30T03:13:39.916Z"
         }
       ]
+    },
+    {
+      "id": 46430800087,
+      "runNumber": 428,
+      "checkedAt": "2026-11-30T13:40:40.699Z",
+      "status": "failure",
+      "conclusion": "failure",
+      "commit": "395eef8f3542d3fb8eeccc42a1ef8d90232bcfa9",
+      "event": "schedule",
+      "url": "https://github.com/MyTeleProject2026/trc20-usdt-token-cloner/actions/runs/46430800087",
+      "results": [
+        {
+          "name": "owner-admin-frontend",
+          "ok": true,
+          "status": 200,
+          "latencyMs": 333,
+          "detail": "HTML response received",
+          "metrics": null,
+          "checkedAt": "2026-11-30T13:40:40.699Z"
+        },
+        {
+          "name": "resource-api-health",
+          "ok": true,
+          "status": 200,
+          "latencyMs": 571,
+          "detail": "healthy · TRON Mainnet · recovered after 47276 ms (4 attempts)",
+          "metrics": null,
+          "checkedAt": "2026-11-30T13:41:27.694Z"
+        },
+        {
+          "name": "mainnet-rpc-providers",
+          "ok": true,
+          "status": 200,
+          "latencyMs": 2257,
+          "detail": "Tatum block 88457243 · TronGrid block 88457242 · recovered after 49467 ms (4 attempts)",
+          "metrics": null,
+          "checkedAt": "2026-11-30T13:41:29.886Z"
+        },
+        {
+          "name": "tronscan-explorer",
+          "ok": true,
+          "status": 200,
+          "latencyMs": 1182,
+          "detail": "TronScan public read endpoint reachable · official USDT indexed · API key=TRONSCAN_PRO_API_KEY · recovered after 48922 ms (4 attempts)",
+          "metrics": null,
+          "checkedAt": "2026-11-30T13:41:29.342Z"
+        },
+        {
+          "name": "sponsor-readiness",
+          "ok": true,
+          "status": 200,
+          "latencyMs": 3698,
+          "detail": "Sponsor acceptance=blocked · db=ready · dbReady=true · dbIdentity=true · expectedDbIdentity=true · sponsor=true · owner=true · ownerEnrolled=true · independent=true · durable=true · sessionAuth=true · adminSession=true · engine=true/true · ",
+          "metrics": null,
+          "checkedAt": "2026-11-30T13:41:35.068Z"
+        },
+        {
+          "name": "owner-signer-challenge-auth",
+          "ok": true,
+          "status": 401,
+          "latencyMs": 315,
+          "detail": "Owner sign-only challenge endpoint is present and rejects unauthenticated access · recovered after 46765 ms (4 attempts)",
+          "metrics": null,
+          "checkedAt": "2026-11-30T13:41:27.187Z"
+        },
+        {
+          "name": "sponsor-signer-challenge-auth",
+          "ok": true,
+          "status": 401,
+          "latencyMs": 302,
+          "detail": "Sponsor sign-only challenge endpoint is present and rejects unauthenticated access · recovered after 47359 ms (4 attempts)",
+          "metrics": null,
+          "checkedAt": "2026-11-30T13:41:27.781Z"
+        },
+        {
+          "name": "runtime-observatory",
+          "ok": true,
+          "status": 200,
+          "latencyMs": 295,
+          "detail": "valid JSON health payload · recovered after 47562 ms (4 attempts)",
+          "metrics": {
+            "sampledAt": "2026-11-30T13:41:27.893Z",
+            "uptimeSeconds": 8,
+            "heartbeatSuccessPercent": 100,
+            "heartbeatMissedIntervals": 0,
+            "rssBytes": 113737728,
+            "heapUsedBytes": 31602888,
+            "heapTotalBytes": 36048896,
+            "eventLoopP95Ms": 80.805887,
+            "requestCount": 7,
+            "errors5xx": 0,
+            "errorRatePercent": 0,
+            "averageLatencyMs": 101,
+            "p95LatencyMs": 601
+          },
+          "checkedAt": "2026-11-30T13:41:27.985Z"
+        },
+        {
+          "name": "uptime-history",
+          "ok": true,
+          "status": 200,
+          "latencyMs": 1222,
+          "detail": "Git-backed history served · 49 archived runs · recovered after 47672 ms (4 attempts)",
+          "metrics": null,
+          "checkedAt": "2026-11-30T13:41:28.096Z"
+        },
+        {
+          "name": "render-metrics",
+          "ok": false,
+          "status": 200,
+          "latencyMs": 932,
+          "detail": "Render metrics payload missing authenticated CPU/memory samples · recovered after 47463 ms (4 attempts)",
+          "metrics": null,
+          "checkedAt": "2026-11-30T13:41:27.888Z"
+        },
+        {
+          "name": "owner-mainnet-resources",
+          "ok": true,
+          "status": 200,
+          "latencyMs": 1837,
+          "detail": "Mainnet resource read passed · Energy=zero · single-source Bandwidth=nonzero · TRX balance=nonzero",
+          "metrics": null,
+          "checkedAt": "2026-11-30T13:41:32.892Z"
+        },
+        {
+          "name": "sponsor-mainnet-resources",
+          "ok": true,
+          "status": 200,
+          "latencyMs": 4012,
+          "detail": "Mainnet resource read passed · Energy=nonzero · single-source Bandwidth=nonzero · TRX balance=nonzero",
+          "metrics": null,
+          "checkedAt": "2026-11-30T13:41:35.068Z"
+        }
+      ]
     }
   ]
 }
