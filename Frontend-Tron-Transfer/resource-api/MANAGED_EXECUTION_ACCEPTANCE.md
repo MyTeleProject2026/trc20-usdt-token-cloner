@@ -14,13 +14,11 @@ Status: feature-branch acceptance record. This document describes the unified ap
 
 ## CI and non-broadcast signer acceptance
 
-Latest code-and-test commit: `82d4408fea526941726abca4154529edc39583bf`. The subsequent feature-branch commits update acceptance documentation only.
+Latest feature-branch head: `edbc746082cb2e8a5ca8b3a8e232e3e0cb81970e`. The three latest GitHub Actions workflows passed on this head:
 
-The three GitHub Actions workflows passed on the code-and-test commit:
-
-- Tron Transfer Frontend: run 46439772377
-- TRӾ Owner Admin Frontend CI: run 46439771122
-- CI: run 46439771033
+- Tron Transfer Frontend: [run 46445555210](https://github.com/MyTeleProject2026/trc20-usdt-token-cloner/actions/runs/46445555210)
+- TRӾ Owner Admin Frontend CI: [run 46445555093](https://github.com/MyTeleProject2026/trc20-usdt-token-cloner/actions/runs/46445555093)
+- CI: [run 46445555061](https://github.com/MyTeleProject2026/trc20-usdt-token-cloner/actions/runs/46445555061)
 
 The Render signer unit tests use separate Owner and Sponsor test keys, derive the two TRON addresses independently, sign a synthetic SHA-256 challenge, and recover each signature to its expected address. They assert that no transaction is created and no broadcast occurs. The HTTP signer-acceptance route additionally requires the correct role's authenticated application-session mapping and CSRF proof, then records a durable audit event without storing the signature or private key.
 
@@ -112,3 +110,39 @@ Do not merge, deploy, enable execution flags, change the production Sponsor cont
 4. Create an isolated restore of the latest production snapshot after resolving Neon branch capacity; compare schema fingerprint, all migration versions/checksums, required tables/indexes, and control state.
 5. Re-run CI on the final commit and complete an independent security review.
 6. Present the final acceptance evidence for explicit approval before merge or deployment.
+
+
+## Isolated staging database — 2026-12-01
+
+A dedicated Neon staging branch and a separate empty PostgreSQL database were created without deleting or modifying any existing branch:
+
+- Project: `super-water-26874320` (Tron Transfer Resources Database)
+- Branch: `tron-transfer-owner-admin-staging-2026-12-01` (`br-patient-sea-befwdxqf`)
+- Parent: protected production branch `br-proud-mud-bexgns9g`
+- Compute: 0.25 CU minimum/maximum, 300-second suspend timeout
+- Database: `tron_transfer_staging`, owned by `neondb_owner`
+
+The branch itself is a copy-on-write clone of production. To avoid using copied production records in the staging application, the staging service must connect only to the separate, initially empty `tron_transfer_staging` database. The existing first database on the branch must not be used by staging.
+
+All 12 ordered SQL migrations from the feature branch were applied to `tron_transfer_staging` in one transaction. The staging migration ledger was then independently checked against SHA-256 digests recomputed from the exact current feature-branch migration file contents: **12 of 12 checksums match**. Required Owner, Sponsor, deployment, pending-owner and signer-audit tables exist. The `session_group_id` UUID column exists. The Sponsor control row is `writes_paused=true` with reason `schema-bootstrap-requires-explicit-cutover`.
+
+Read-only row-count checks confirmed zero rows in the staging wallet-account, wallet-session, wallet-auth-audit, Owner operation, TRӾ deployment, Sponsor operation, pending-owner session, pending-owner acceptance, and recovery-token tables. The only initial application data is the required Sponsor pause-control row and the migration ledger.
+
+The Neon integration's connection-string retrieval action was unavailable in this session. A least-privilege `read_write` database role could not be created because the connected Neon database context is pinned to `neondb_owner`; the tool rejected role creation with a requirement to connect without the pinned role. No elevated `neon_superuser` role was created. Consequently, no staging database URL was added to Render and the staging Resource API is not yet connected to this database.
+
+A staging snapshot/restore drill was attempted. Neon rejected snapshots of the non-root staging branch, and a restore of the latest production snapshot into a new root branch was rejected because the project root-branch limit is still exceeded. No existing branch was deleted, no restore was finalized, and production remains unchanged. A current-schema backup/restore acceptance therefore remains blocked.
+
+## Staging signer and application-session acceptance — 2026-12-01
+
+The existing CI suite includes:
+- Owner login creates exactly one `tron_app_session` and one application CSRF cookie, with no Sponsor session cookie or Sponsor password mirroring.
+- Sponsor workspace authorization maps the same Owner application session to the enrolled Sponsor identity; standalone Sponsor login is retired.
+- Session expiration and revocation, CSRF proof, Origin allowlisting, and role/address binding tests.
+- Render signer tests using separate dedicated test keys (Owner key `0x11…11`, Sponsor key `0x22…22`), with independently derived test addresses, synthetic digest signing, signature recovery, and assertions that no transaction is created or broadcast.
+- Signer-acceptance audit tests requiring durable audit success and failing closed when audit persistence is unavailable.
+
+These automated tests passed in the three latest CI runs above. They use test keys and test addresses, **not** the production Owner/Sponsor addresses supplied by the operator. They do not establish that the production Render private keys match those production addresses.
+
+The live staging Resource API acceptance route has not been executed: the staging service has no test-only signer secrets or connected staging database, and no authenticated application-session cookie was provisioned. The live Render signer checks remain pending. Do not place production private keys in staging. If a staging live signer check is required, generate two separate test-only keypairs, configure their derived test addresses and private keys directly as Render staging secrets, and use a dedicated staging Owner Admin login. Never reuse the production Owner or Sponsor keys for this test.
+
+All staging execution flags remain false, including Render signing, managed auto execution, Owner operation execution, Sponsor transaction engine/broadcast/release, and TRӾ deployment execution. No Mainnet transaction was created or broadcast.
