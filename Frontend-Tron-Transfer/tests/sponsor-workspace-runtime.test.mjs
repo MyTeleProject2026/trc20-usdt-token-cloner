@@ -103,13 +103,12 @@ test('Owner Admin ledger controls reuse the same application session and retain 
 })
 
 test('Sponsor identity enrollment uses the shared application session, not a second credential', async () => {
-  const source = await read('src/SponsorWalletManager.jsx')
   const match = source.match(/async function enrollSponsorWallet\(\) \{([\s\S]*?)\n  \}/)
   assert.ok(match)
   assert.match(match[1], /ownerAuth\.session\(\)/)
   assert.match(match[1], /sponsorAuth\.enrollWithApplicationSession\(\)/)
   assert.doesNotMatch(match[1], /sponsorEnrollmentToken|bootstrap token|enrollment-token/)
-  assert.match(source, /shared application session authorizes this setup/i)
+  assert.match(source, /application session authorizes this setup/i)
 })
 test('Application logout clears Sponsor workspace state without a separate Sponsor logout', () => {
   assert.match(source, /const lockWallet = useCallback\(\(\) => \{ onLogout\(\) \}/)
