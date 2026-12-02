@@ -48,6 +48,8 @@ jobs:
       - name: Install locked dependencies
         run: npm ci
       - name: Audit dependencies (critical/high advisories block release)
+        id: root_dependency_audit
+        continue-on-error: true
         shell: bash
         run: |
           npm audit --json > npm-audit-ci.json || true
@@ -57,8 +59,20 @@ jobs:
       - name: Install isolated Resource API dependencies
         run: npm install --prefix Frontend-Tron-Transfer/resource-api --no-audit --no-fund
       - name: Audit isolated Resource API dependencies
+        id: resource_api_dependency_audit
+        continue-on-error: true
         run: npm audit --prefix Frontend-Tron-Transfer/resource-api --audit-level=high
       - name: Test TRON Mainnet resource API with Tatum-first reads and TronGrid fallback
         run: npm test --prefix Frontend-Tron-Transfer/resource-api
       - name: Build frontend and compile contract
         run: npm run build
+      - name: Enforce dependency security release gate
+        if: always()
+        env:
+          ROOT_AUDIT_OUTCOME: ${{ steps.root_dependency_audit.outcome }}
+          RESOURCE_API_AUDIT_OUTCOME: ${{ steps.resource_api_dependency_audit.outcome }}
+        run: |
+          if [ "$ROOT_AUDIT_OUTCOME" = "failure" ] || [ "$RESOURCE_API_AUDIT_OUTCOME" = "failure" ]; then
+            echo "Release blocked: resolve all critical/high dependency advisories. Functional tests were still executed for diagnostic coverage."
+            exit 1
+          fi
