@@ -340,6 +340,19 @@ export function createServer({ env = process.env, allowedAddress = env.TRON_OWNE
       return (await managedSignerPromise).verifySigningCapability(role)
     },
   })
+  const renderAcceptanceOnlyMode = env.TRON_RENDER_SIGNER_ACCEPTANCE_ENABLED === 'true'
+    && env.TRON_RENDER_SIGNING_ENABLED !== 'true'
+    && env.TRON_KMS_SIGNING_ENABLED !== 'true'
+  const renderAcceptanceOnlySigner = renderAcceptanceOnlyMode ? {
+    verifyWalletIdentity: async role => {
+      managedSignerPromise ||= createRenderTronSigner({ env, tronWeb: new TronWeb({ fullHost: MAINNET_RPC }), acceptanceOnly: true })
+      return (await managedSignerPromise).verifyWalletIdentity(role)
+    },
+    verifySigningCapability: async role => {
+      managedSignerPromise ||= createRenderTronSigner({ env, tronWeb: new TronWeb({ fullHost: MAINNET_RPC }), acceptanceOnly: true })
+      return (await managedSignerPromise).verifySigningCapability(role)
+    },
+  } : null
   const ownerWalletAuthApi = createOwnerWalletAuthApi({ env, send })
   const ownerOperationApi = createOwnerOperationApi({
     env, send, fetchImpl, database: sponsorDatabase || null, managedSigner,
@@ -355,7 +368,7 @@ export function createServer({ env = process.env, allowedAddress = env.TRON_OWNE
     authenticateApplicationSession: (req, options) => ownerWalletAuthApi.authenticateRequest(req, options),
   })
   const walletSignerAcceptanceApi = createWalletSignerAcceptanceApi({
-    env, send, fetchImpl, managedSigner: managedSigner,
+    env, send, fetchImpl, managedSigner: renderAcceptanceOnlySigner || managedSigner,
     authenticateOwnerSession: (req, options) => ownerWalletAuthApi.authenticateRequest(req, options),
     authenticateSponsorSession: (req, options) => sponsorWalletAuthApi.authenticateRequest(req, options),
     recordAcceptance: async ({ role, ...details }) => {
