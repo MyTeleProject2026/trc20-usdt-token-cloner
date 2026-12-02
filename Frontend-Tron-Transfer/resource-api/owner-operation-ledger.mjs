@@ -91,6 +91,19 @@ export function createOwnerOperationLedger({ database }) {
     return result.rows[0]
   }
 
+  async function claimBroadcast(operationId, ownerAddress) {
+    const result = await database.query(`
+      UPDATE public.tron_transfer_owner_operations
+      SET state='broadcast-unknown',updated_at=now(),broadcast_at=now()
+      WHERE operation_id=$1 AND intent->>'ownerAddress'=$2
+        AND wallet_role='owner' AND state='signed'
+      RETURNING operation_id,session_id,operation_type,contract_address,
+        intent,intent_sha256,state,transaction_id,receipt,updated_at
+    `, [operationId, ownerAddress])
+    if (!result.rows?.[0]) fail('OWNER_LEDGER_BROADCAST_ALREADY_CLAIMED_OR_NOT_SIGNED')
+    return result.rows[0]
+  }
+
   async function list(ownerAddress, limit = 20) {
     if (typeof ownerAddress !== 'string' || !/^T[1-9A-HJ-NP-Za-km-z]{33}$/.test(ownerAddress)) fail('OWNER_LEDGER_OWNER_ADDRESS_INVALID')
     const requestedLimit = Number(limit)
@@ -117,5 +130,5 @@ export function createOwnerOperationLedger({ database }) {
     `, [operationId, ownerAddress])
     return result.rows?.[0] || null
   }
-  return Object.freeze({ prepare, transition, claimConfirmation, get, list })
+  return Object.freeze({ prepare, transition, claimConfirmation, claimBroadcast, get, list })
 }
