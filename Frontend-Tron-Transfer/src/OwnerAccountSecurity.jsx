@@ -15,6 +15,7 @@ export default function OwnerAccountSecurity({ wallet, onConnect }) {
   const [recoveryConfirmPassword, setRecoveryConfirmPassword] = useState('')
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
+  const [renderSignerAcceptance, setRenderSignerAcceptance] = useState(null)
 
   const refresh = useCallback(async () => {
     if (!auth) return
@@ -27,6 +28,27 @@ export default function OwnerAccountSecurity({ wallet, onConnect }) {
   }, [auth])
 
   useEffect(() => { void refresh() }, [refresh])
+
+
+  async function verifyRenderOwnerSigner() {
+    if (!auth || busy || !wallet?.address) return
+    setBusy(true); setError(''); setNotice('')
+    try {
+      const result = await auth.signerIdentity()
+      if (result?.success !== true || result?.verified !== true || result?.role !== 'owner'
+        || result?.address !== wallet.address
+        || result?.signatureRecoveryVerified !== true || result?.auditRecorded !== true
+        || result?.transactionCreated !== false || result?.transactionSigned !== false
+        || result?.broadcast !== false) {
+        throw new Error(result?.error || 'RENDER_OWNER_SIGNER_ACCEPTANCE_INCOMPLETE')
+      }
+      setRenderSignerAcceptance({ address: result.address, verifiedAt: result.verifiedAt })
+      setNotice('Render Owner key identity and synthetic signature recovery verified. Neon audit saved. No transaction was created, signed or broadcast.')
+    } catch (cause) {
+      setRenderSignerAcceptance(null)
+      setError(cause?.message || 'RENDER_OWNER_SIGNER_ACCEPTANCE_FAILED')
+    } finally { setBusy(false) }
+  }
 
   async function changePassword(event) {
     event.preventDefault()
@@ -114,6 +136,12 @@ export default function OwnerAccountSecurity({ wallet, onConnect }) {
         </article>)}
       </div>
       <button className="owner-security-secondary" type="button" disabled={busy || sessions.filter(s=>!s.current).length===0} onClick={revokeOthers}>Revoke all other sessions</button>
+    </section>
+
+    <section className="owner-security-card">
+      <div className="owner-security-session-heading"><div><h3>Render server-side Owner signer acceptance</h3><p>Checks the Render-held Owner key using a synthetic digest and records the verification in Neon. Transaction signing remains disabled in acceptance-only mode.</p></div></div>
+      {renderSignerAcceptance && <p className="owner-security-success" role="status">Verified {renderSignerAcceptance.verifiedAt ? new Date(renderSignerAcceptance.verifiedAt).toLocaleString() : ''} · {renderSignerAcceptance.address} · signature recovery passed · Neon audit saved · no broadcast</p>}
+      <button className="owner-security-secondary" type="button" disabled={busy || !auth || !wallet?.address} onClick={verifyRenderOwnerSigner}>{busy ? 'Verifying…' : 'Verify Render Owner signer'}</button>
     </section>
     {error && <p className="owner-security-error" role="alert">{error}</p>}
     {notice && <p className="owner-security-success" role="status">{notice}</p>}
