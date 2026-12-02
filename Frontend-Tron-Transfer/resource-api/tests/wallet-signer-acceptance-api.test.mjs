@@ -19,7 +19,7 @@ function makeRequest(method, headers = {}, body = null) {
   }
 }
 
-function makeApi({ recoveredAddress = owner, now = () => 1_800_000_000_000, recordAcceptance = async () => true, managedSigner = null, env = { TRON_RENDER_SIGNING_ENABLED: 'true' } } = {}) {
+function makeApi({ recoveredAddress = owner, now = () => 1_800_000_000_000, recordAcceptance = async () => true, managedSigner = null, env = { TRON_RENDER_SIGNING_ENABLED: 'false', TRON_RENDER_SIGNER_ACCEPTANCE_ENABLED: 'true', TRON_KMS_SIGNING_ENABLED: 'false' } } = {}) {
   const replies = []
   const api = createWalletSignerAcceptanceApi({
     env,
