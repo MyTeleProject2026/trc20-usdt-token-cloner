@@ -66,6 +66,14 @@ jobs:
         run: npm test --prefix Frontend-Tron-Transfer/resource-api
       - name: Build frontend and compile contract
         run: npm run build
+      - name: Upload dependency audit report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: root-npm-audit-report
+          path: npm-audit-ci.json
+          if-no-files-found: warn
+          retention-days: 7
       - name: Enforce dependency security release gate
         if: always()
         env:
