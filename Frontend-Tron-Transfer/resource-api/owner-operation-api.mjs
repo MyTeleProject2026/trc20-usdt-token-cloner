@@ -762,7 +762,7 @@ export function createOwnerOperationApi({
           unsignedTransaction: transaction,
           walletSignatureRequired: signingMode() === 'client-local', signingMode: signingMode(), executionEnabled: executionGateEnabled(env),
           note: executionGateEnabled(env)
-            ? 'Review the exact intent and submit a separate confirmation to sign and broadcast.'
+            ? 'Review the exact intent. Signing stores a verified transaction without broadcasting; a second explicit Owner approval is required for Mainnet broadcast.'
             : 'Prepared for review only. Signing and broadcasting remain disabled until the execution and verified-ledger gates are enabled.',
         }, origin)
       }
