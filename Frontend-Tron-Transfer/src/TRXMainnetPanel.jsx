@@ -438,9 +438,10 @@ export default function TRXMainnetPanel({ wallet, onConnect, activePage = 'home'
       const latest = await wallet.authClient.apiRequest('/api/owner/operations/' + pendingOperation.operationId)
       if (latest?.operation?.state !== 'awaiting-confirmation') throw new Error('The durable Owner operation is no longer awaiting confirmation. Refresh its status before proceeding.')
       const signingMode = latest.signingMode || pendingOperation.signingMode || 'client-local'
-      if (signingMode === 'kms-unavailable') throw new Error('Server-side KMS signing is enabled but its separate Owner/Sponsor key configuration is not ready. No signature or broadcast was attempted.')
+      if (signingMode === 'managed-unavailable' || signingMode === 'kms-unavailable') throw new Error('The configured server-side Owner signer is unavailable or has not passed its readiness checks. No client-side fallback, signature or broadcast was attempted.')
+      const serverManagedSigning = signingMode === 'render-server' || signingMode === 'kms-server'
       let signedTransaction
-      if (signingMode !== 'kms-server') {
+      if (!serverManagedSigning) {
         const signer = await getOwnerSigner()
         signedTransaction = await signer.trx.sign(pendingOperation.unsignedTransaction)
         if (!Array.isArray(signedTransaction?.signature) || signedTransaction.signature.length !== 1
