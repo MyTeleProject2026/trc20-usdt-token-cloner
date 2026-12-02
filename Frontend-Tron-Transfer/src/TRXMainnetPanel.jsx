@@ -381,6 +381,7 @@ export default function TRXMainnetPanel({ wallet, onConnect, activePage = 'home'
 
   const [pendingOperation, setPendingOperation] = useState(null)
   const [confirmationPhrase, setConfirmationPhrase] = useState('')
+  const [broadcastConfirmationPhrase, setBroadcastConfirmationPhrase] = useState('')
 
   const makeIdempotencyKey = () => {
     const bytes = new Uint8Array(24)
@@ -478,6 +479,12 @@ export default function TRXMainnetPanel({ wallet, onConnect, activePage = 'home'
       throw requestError
     }
     setPendingOperation(current => current ? { ...current, state: result.state || current.state, transactionId: result.transactionId || current.transactionId, blockNumber: result.blockNumber || current.blockNumber } : current)
+    if (result.state === 'signed' && result.transactionId) {
+      setConfirmationPhrase('')
+      setBroadcastConfirmationPhrase('')
+      setNotice('Owner signature verified and durably stored. No transaction has been broadcast. Review the transaction ID and enter the separate broadcast approval phrase only when you are ready.')
+      return result
+    }
     if (result.state === 'confirmed' && result.transactionId) {
       setLastTx(result.transactionId)
       setNotice('The Owner operation is confirmed in a solidified TRON Mainnet block. Refresh contract state to verify the updated token values.')
@@ -497,6 +504,34 @@ export default function TRXMainnetPanel({ wallet, onConnect, activePage = 'home'
       return result
     }
     throw new Error(result.error || 'OWNER_OPERATION_CONFIRMATION_FAILED')
+  })
+
+  const broadcastOwnerOperation = () => run('Submitting separately approved Owner Mainnet broadcast', async () => {
+    if (!pendingOperation?.operationId || pendingOperation.state !== 'signed' || !pendingOperation.transactionId) throw new Error('A durably signed Owner operation is required before broadcast approval.')
+    if (!pendingOperation.executionEnabled) throw new Error('Backend Owner execution remains disabled by the independent safety gates.')
+    if (broadcastConfirmationPhrase !== 'CONFIRM TRON MAINNET OWNER BROADCAST') throw new Error('Type the exact separate broadcast approval phrase.')
+    const result = await wallet.authClient.apiRequest('/api/owner/operations/' + pendingOperation.operationId + '/broadcast', {
+      method: 'POST', csrf: true,
+      body: {
+        confirmationPhrase: broadcastConfirmationPhrase,
+        intentSha256: pendingOperation.intentSha256,
+        transactionId: pendingOperation.transactionId,
+        contractAddress: pendingOperation.contractAddress,
+      },
+    })
+    setBroadcastConfirmationPhrase('')
+    setPendingOperation(current => current ? { ...current, state: result.state || 'broadcast-unknown', transactionId: result.transactionId || current.transactionId, blockNumber: result.blockNumber || current.blockNumber } : current)
+    if (result.state === 'confirmed') {
+      setLastTx(result.transactionId)
+      setNotice('The separately approved transaction is confirmed in a solidified TRON Mainnet block.')
+      setPendingOperation(null)
+      setSnapshot(null)
+      if (pendingOperation.operationType === 'usdt-transfer') await readUsdtWithdrawalSnapshot().catch(() => {})
+      else if (pendingOperation.operationType === 'trx-transfer') await readOwnerNativeTrxSnapshot().catch(() => {})
+    } else {
+      setNotice('Broadcast has been attempted once. Current state: ' + String(result.state || 'broadcast-unknown') + '. Do not retry; reconcile the original transaction ID.')
+    }
+    return result
   })
 
   const cancelOwnerOperation = () => run('Cancelling unsubmitted Owner operation', async () => {
@@ -1075,10 +1110,13 @@ export default function TRXMainnetPanel({ wallet, onConnect, activePage = 'home'
         <b>{pendingOperation.executionEnabled ? 'Execution gates enabled' : 'Execution remains disabled'}</b>
         <span>{pendingOperation.executionEnabled ? 'The backend will repeat contract, permission and resource checks immediately before signing.' : 'This prepared intent is review-only until verified database durability and the separate Mainnet execution acknowledgement are configured.'}</span>
       </div>
-      {pendingOperation.state === 'awaiting-confirmation' && pendingOperation.executionEnabled && <label>Type the exact confirmation phrase: {pendingOperation.confirmationPhrase}<input value={confirmationPhrase} onChange={event => setConfirmationPhrase(event.target.value)} autoComplete="off" spellCheck="false"/></label>}
+      {pendingOperation.state === 'awaiting-confirmation' && pendingOperation.executionEnabled && <label>Type the exact signing confirmation phrase: {pendingOperation.confirmationPhrase}<input value={confirmationPhrase} onChange={event => setConfirmationPhrase(event.target.value)} autoComplete="off" spellCheck="false"/></label>}
+      {pendingOperation.state === 'signed' && <div className="trax-state-banner success"><b>Signature stored · Not broadcast</b><span>Review the transaction ID above. Broadcasting requires a separate explicit confirmation.</span></div>}
+      {pendingOperation.state === 'signed' && pendingOperation.executionEnabled && <label>Type the separate broadcast approval phrase: CONFIRM TRON MAINNET OWNER BROADCAST<input value={broadcastConfirmationPhrase} onChange={event => setBroadcastConfirmationPhrase(event.target.value)} autoComplete="off" spellCheck="false"/></label>}
       {pendingOperation.transactionId && <p className="fine-print">Transaction ID: {pendingOperation.transactionId} · State: {pendingOperation.state}</p>}
       <div className="button-row">
-        <button type="button" className="primary-button" disabled={busy || !pendingOperation.executionEnabled || pendingOperation.state !== 'awaiting-confirmation' || confirmationPhrase !== pendingOperation.confirmationPhrase} onClick={confirmOwnerOperation}>Confirm exact operation &amp; submit</button>
+        <button type="button" className="primary-button" disabled={busy || !pendingOperation.executionEnabled || pendingOperation.state !== 'awaiting-confirmation' || confirmationPhrase !== pendingOperation.confirmationPhrase} onClick={confirmOwnerOperation}>Sign and save transaction</button>
+        <button type="button" className="primary-button" disabled={busy || !pendingOperation.executionEnabled || pendingOperation.state !== 'signed' || broadcastConfirmationPhrase !== 'CONFIRM TRON MAINNET OWNER BROADCAST'} onClick={broadcastOwnerOperation}>Approve and broadcast transaction</button>
         {pendingOperation.transactionId && <button type="button" className="outline-button" disabled={busy} onClick={refreshPendingOperation}>Refresh receipt status</button>}
         <button type="button" className="outline-button" disabled={busy || pendingOperation.state !== 'awaiting-confirmation'} onClick={cancelOwnerOperation}>Cancel prepared operation</button>
       </div>
