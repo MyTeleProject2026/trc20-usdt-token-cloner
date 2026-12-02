@@ -281,7 +281,7 @@
     {
       "id": 46861055119,
       "runNumber": 433,
-      "checkedAt": "2026-12-02T10:25:54.885Z",
+      "checkedAt": "2026-12-02T10:29:30.130Z",
       "status": "success",
       "conclusion": "success",
       "commit": "40f1c8fc3612b57bdc7d16169043966d18219271",
@@ -292,25 +292,25 @@
           "name": "owner-admin-frontend",
           "ok": true,
           "status": 200,
-          "latencyMs": 495,
+          "latencyMs": 632,
           "detail": "HTML response received",
           "metrics": null,
-          "checkedAt": "2026-12-02T10:25:54.885Z"
+          "checkedAt": "2026-12-02T10:29:30.130Z"
         },
         {
           "name": "resource-api-health",
           "ok": true,
           "status": 200,
-          "latencyMs": 341,
+          "latencyMs": 413,
           "detail": "healthy · TRON Mainnet",
           "metrics": null,
-          "checkedAt": "2026-12-02T10:25:55.091Z"
+          "checkedAt": "2026-12-02T10:29:30.196Z"
         },
         {
           "name": "owner-mainnet-resource-readiness",
           "ok": true,
           "status": 200,
-          "latencyMs": 1978,
+          "latencyMs": 2419,
           "detail": "Energy=0 · free Bandwidth=600 · staked Bandwidth=0 · RPC=tatum/tatum/tatum",
           "metrics": {
             "energyAvailable": "0",
@@ -320,31 +320,31 @@
             "accountProvider": "tatum",
             "chainParametersProvider": "tatum"
           },
-          "checkedAt": "2026-12-02T10:25:56.729Z"
+          "checkedAt": "2026-12-02T10:29:32.203Z"
         },
         {
           "name": "mainnet-rpc-providers",
           "ok": true,
           "status": 200,
-          "latencyMs": 3961,
-          "detail": "Tatum block 88510917 · TronGrid block 88510917",
+          "latencyMs": 4214,
+          "detail": "Tatum block 88510989 · TronGrid block 88510989",
           "metrics": null,
-          "checkedAt": "2026-12-02T10:25:58.713Z"
+          "checkedAt": "2026-12-02T10:29:33.999Z"
         },
         {
           "name": "tronscan-explorer",
           "ok": true,
           "status": 200,
-          "latencyMs": 1082,
+          "latencyMs": 1512,
           "detail": "TronScan public read endpoint reachable · official USDT indexed · API key=TRONSCAN_PRO_API_KEY",
           "metrics": null,
-          "checkedAt": "2026-12-02T10:25:55.835Z"
+          "checkedAt": "2026-12-02T10:29:31.298Z"
         },
         {
           "name": "sponsor-readiness",
           "ok": true,
           "status": 200,
-          "latencyMs": 2805,
+          "latencyMs": 3289,
           "detail": "Sponsor API schema valid · acceptance=blocked · db=ready · dbReady=true · dbIdentity=true · expectedPin=true · sponsorAddress=true · sponsor=true · owner=true · ownerSigner=true · sponsorSigner=true · independent=true · durable=true · block",
           "metrics": {
             "databaseConfigured": true,
@@ -379,66 +379,66 @@
             "ownerTopupEnabled": true,
             "transactionExecutionAvailable": true
           },
-          "checkedAt": "2026-12-02T10:25:57.559Z"
+          "checkedAt": "2026-12-02T10:29:33.076Z"
         },
         {
           "name": "owner-signer-challenge-auth",
           "ok": true,
           "status": 401,
-          "latencyMs": 337,
+          "latencyMs": 616,
           "detail": "Owner sign-only challenge endpoint is present and rejects unauthenticated access",
           "metrics": null,
-          "checkedAt": "2026-12-02T10:25:55.091Z"
+          "checkedAt": "2026-12-02T10:29:30.404Z"
         },
         {
           "name": "sponsor-signer-challenge-auth",
           "ok": true,
           "status": 401,
-          "latencyMs": 335,
+          "latencyMs": 412,
           "detail": "Sponsor sign-only challenge endpoint is present and rejects unauthenticated access",
           "metrics": null,
-          "checkedAt": "2026-12-02T10:25:55.091Z"
+          "checkedAt": "2026-12-02T10:29:30.204Z"
         },
         {
           "name": "runtime-observatory",
           "ok": true,
           "status": 200,
-          "latencyMs": 335,
+          "latencyMs": 910,
           "detail": "valid JSON health payload",
           "metrics": {
-            "sampledAt": "2026-12-02T10:25:54.962Z",
-            "uptimeSeconds": 169,
+            "sampledAt": "2026-12-02T10:29:30.582Z",
+            "uptimeSeconds": 30,
             "heartbeatSuccessPercent": 100,
             "heartbeatMissedIntervals": 0,
-            "rssBytes": 116727808,
-            "heapUsedBytes": 32442264,
-            "heapTotalBytes": 35147776,
+            "rssBytes": 103825408,
+            "heapUsedBytes": 31620240,
+            "heapTotalBytes": 33427456,
             "eventLoopP95Ms": 20.119551,
-            "requestCount": 3,
+            "requestCount": 5,
             "errors5xx": 0,
             "errorRatePercent": 0,
-            "averageLatencyMs": 0,
-            "p95LatencyMs": 0
+            "averageLatencyMs": 2,
+            "p95LatencyMs": 7
           },
-          "checkedAt": "2026-12-02T10:25:55.091Z"
+          "checkedAt": "2026-12-02T10:29:30.703Z"
         },
         {
           "name": "uptime-history",
           "ok": true,
           "status": 200,
-          "latencyMs": 442,
-          "detail": "Git-backed history served · 3 archived runs",
+          "latencyMs": 1309,
+          "detail": "Git-backed history served · 5 archived runs",
           "metrics": null,
-          "checkedAt": "2026-12-02T10:25:55.199Z"
+          "checkedAt": "2026-12-02T10:29:31.103Z"
         },
         {
           "name": "render-metrics",
           "ok": true,
           "status": 200,
-          "latencyMs": 333,
+          "latencyMs": 1299,
           "detail": "server credential verified · CPU=no_data · memory=no_data · no platform samples in the current window",
           "metrics": null,
-          "checkedAt": "2026-12-02T10:25:55.091Z"
+          "checkedAt": "2026-12-02T10:29:31.094Z"
         }
       ]
     }
