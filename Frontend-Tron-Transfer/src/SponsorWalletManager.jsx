@@ -244,6 +244,7 @@ export default function SponsorWalletManager({ activePage = 'sponsor', onNavigat
   const [securityEvents, setSecurityEvents] = useState([])
   const [sponsorApiStatus, setSponsorApiStatus] = useState(null)
   const [sponsorSignerAcceptance, setSponsorSignerAcceptance] = useState(null)
+  const [renderSponsorSignerAcceptance, setRenderSponsorSignerAcceptance] = useState(null)
   const [sponsorControlPhrase, setSponsorControlPhrase] = useState('')
   const [ownerAddress, setOwnerAddress] = useState('')
   const [durableOperations, setDurableOperations] = useState([])
@@ -271,6 +272,32 @@ export default function SponsorWalletManager({ activePage = 'sponsor', onNavigat
     setToast({ kind, title, message })
     toastTimer.current = window.setTimeout(() => setToast(null), 4800)
   }, [])
+
+  async function verifySponsorRenderSigner() {
+    if (busy || !wallet) return
+    setBusy(true)
+    try {
+      const result = await sponsorAuth.renderSignerIdentity()
+      if (result?.verified !== true || result?.role !== 'sponsor'
+        || result?.address !== wallet.address
+        || result?.signatureRecoveryVerified !== true
+        || result?.transactionCreated !== false || result?.transactionSigned !== false
+        || result?.broadcast !== false || result?.auditRecorded !== true) {
+        throw new Error(result?.error || 'RENDER_SPONSOR_SIGNER_ACCEPTANCE_INCOMPLETE')
+      }
+      setRenderSponsorSignerAcceptance({
+        address: result.address, verifiedAt: result.verifiedAt,
+        signatureRecoveryVerified: true, auditRecorded: true,
+        transactionCreated: false, transactionSigned: false, broadcast: false,
+      })
+      notify('success', 'Render Sponsor signer verified', 'The Render-held Sponsor key passed synthetic signature recovery and Neon audit persistence. No transaction was created, signed or broadcast.')
+    } catch (error) {
+      setRenderSponsorSignerAcceptance(null)
+      notify('error', 'Render Sponsor signer acceptance failed', error instanceof Error ? error.message : 'The Render Sponsor signer could not be verified.')
+    } finally {
+      setBusy(false)
+    }
+  }
 
   async function verifySponsorLocalSigner() {
     if (busy || !wallet || !tronWeb) return
@@ -1326,7 +1353,7 @@ This request is sent to the authenticated TRON Transfer Resource API. The Resour
   }, [wallet?.address, snapshot, energyTargetValid, bandwidthTargetValid, ownerEnergyDeficit, ownerBandwidthDeficit, notify, ownerAddress])
 
   useEffect(() => { resourceAlertState.current = 'unknown' }, [wallet?.address])
-  useEffect(() => { if (!wallet) setSponsorSignerAcceptance(null) }, [wallet?.address])
+  useEffect(() => { if (!wallet) { setSponsorSignerAcceptance(null); setRenderSponsorSignerAcceptance(null) } }, [wallet?.address])
 
 
 
@@ -1336,6 +1363,15 @@ This request is sent to the authenticated TRON Transfer Resource API. The Resour
       <div><span className="sponsor-eyebrow">PRIVATE SPONSOR CONSOLE · TRON MAINNET</span><h2>TRON TRANSFER SPONSOR</h2><p>Independent treasury workspace for resource capacity, owner funding, delegation and transaction audit.</p></div>
       <span className="sponsor-network-pill"><i/> TRON MAINNET · LIVE DATA CHECK</span>
     </header>
+    {wallet && <section className="sponsor-signer-acceptance" aria-label="Render Sponsor signer acceptance">
+      <div>
+        <span className="sponsor-eyebrow">RENDER SERVER SIGNER · SYNTHETIC-DIGEST ONLY</span>
+        <h3>Render-held Sponsor key acceptance</h3>
+        <p>Independently checks the Render Sponsor secret against the configured Sponsor address, verifies ECDSA recovery and records the result in Neon. No transaction is created, signed or broadcast.</p>
+        {renderSponsorSignerAcceptance && <small className="trax-signer-acceptance-result" role="status">Verified {new Date(renderSponsorSignerAcceptance.verifiedAt).toLocaleString()} · {renderSponsorSignerAcceptance.address} · signature recovery passed · Neon audit saved · no broadcast</small>}
+      </div>
+      <button type="button" className="sponsor-secondary" disabled={busy} onClick={() => void verifySponsorRenderSigner()}>Verify Render Sponsor signer</button>
+    </section>}
     {wallet && tronWeb && <section className="sponsor-signer-acceptance" aria-label="Sponsor local signer acceptance">
       <div>
         <span className="sponsor-eyebrow">LOCAL SIGNER · SIGN-ONLY</span>
