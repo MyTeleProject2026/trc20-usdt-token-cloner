@@ -338,6 +338,10 @@ export function createServer({ env = process.env, allowedAddress = env.TRON_OWNE
       managedSignerPromise ||= createRenderTronSigner({ env, tronWeb: new TronWeb({ fullHost: MAINNET_RPC }) })
       return (await managedSignerPromise).verifyWalletIdentity(role)
     },
+    verifySigningCapability: async role => {
+      managedSignerPromise ||= createRenderTronSigner({ env, tronWeb: new TronWeb({ fullHost: MAINNET_RPC }) })
+      return (await managedSignerPromise).verifySigningCapability(role)
+    },
   } : kmsSigningRequested ? {
     signPreparedTransaction: async args => {
       managedSignerPromise ||= createKmsTronSigner({ env, tronWeb: new TronWeb({ fullHost: MAINNET_RPC }) })
