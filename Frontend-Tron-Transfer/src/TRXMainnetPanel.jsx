@@ -381,7 +381,6 @@ export default function TRXMainnetPanel({ wallet, onConnect, activePage = 'home'
 
   const [pendingOperation, setPendingOperation] = useState(null)
   const [confirmationPhrase, setConfirmationPhrase] = useState('')
-  const [broadcastConfirmationPhrase, setBroadcastConfirmationPhrase] = useState('')
 
   const makeIdempotencyKey = () => {
     const bytes = new Uint8Array(24)
