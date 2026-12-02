@@ -28,6 +28,8 @@ jobs:
           node-version: 24
       - run: npm install --prefix Frontend-Tron-Transfer --no-audit --no-fund
       - name: Audit frontend dependency tree
+        id: frontend_dependency_audit
+        continue-on-error: true
         shell: bash
         run: |
           npm audit --json --prefix Frontend-Tron-Transfer > npm-audit-frontend.json || true
@@ -35,3 +37,12 @@ jobs:
       - run: node --test tests/tron-transfer-integration-source.test.mjs
       - run: npm test --prefix Frontend-Tron-Transfer
       - run: npm run build --prefix Frontend-Tron-Transfer
+      - name: Enforce frontend dependency security release gate
+        if: always()
+        env:
+          FRONTEND_AUDIT_OUTCOME: ${{ steps.frontend_dependency_audit.outcome }}
+        run: |
+          if [ "$FRONTEND_AUDIT_OUTCOME" = "failure" ]; then
+            echo "Release blocked: resolve all critical/high frontend dependency advisories. Functional tests and build were still executed for diagnostic coverage."
+            exit 1
+          fi
