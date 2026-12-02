@@ -261,6 +261,33 @@ test('Render signer identity mismatch or missing Neon audit fails closed', async
   assert.equal(result.payload.broadcast, false)
 })
 
+
+test('acceptance-only flag enables cryptographic identity audit without enabling transaction signing', async () => {
+  const audits = []
+  const { api, replies } = makeApi({
+    env: { TRON_RENDER_SIGNING_ENABLED: 'false', TRON_RENDER_SIGNER_ACCEPTANCE_ENABLED: 'true', TRON_KMS_SIGNING_ENABLED: 'false' },
+    managedSigner: {
+      verifyWalletIdentity: async role => ({ role, address: role === 'owner' ? owner : sponsor }),
+      verifySigningCapability: async role => ({ role, address: role === 'owner' ? owner : sponsor, digest: 'c'.repeat(64), signatureRecoveryVerified: true, transactionCreated: false, broadcast: false }),
+    },
+    recordAcceptance: async event => { audits.push(event); return true },
+  })
+  for (const [role,address] of [['owner',owner],['sponsor',sponsor]]) {
+    const url = new URL('https://api.test/api/wallet-auth/' + role + '/signer-identity')
+    const headers = role === 'owner' ? { origin, 'x-owner-csrf-token': 'owner-csrf' } : { origin, 'x-csrf-token': 'sponsor-csrf' }
+    await api.handle(makeRequest('GET', headers), {}, url, origin)
+    const result = replies.pop()
+    assert.equal(result.status, 200)
+    assert.equal(result.payload.address, address)
+    assert.equal(result.payload.signatureRecoveryVerified, true)
+    assert.equal(result.payload.transactionCreated, false)
+    assert.equal(result.payload.transactionSigned, false)
+    assert.equal(result.payload.broadcast, false)
+    assert.equal(audits.at(-1).source, 'render-server-signer')
+    assert.equal(audits.at(-1).signatureRecoveryVerified, true)
+  }
+})
+
 test('Render signer identity route stays unavailable when the explicit server-signing flag is off', async () => {
   const { api, replies } = makeApi({
     env: { TRON_RENDER_SIGNING_ENABLED: 'false' },
