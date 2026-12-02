@@ -82,6 +82,29 @@ test('authenticated Resource API requests carry the role cookie, CSRF proof, and
   await assert.rejects(api.apiRequest('/api/wallet-auth/owner/session'), /MANAGED_WALLET_API_PATH_INVALID/)
 })
 
+
+test('Render signer acceptance uses the authenticated role route and CSRF proof', async () => {
+  for (const role of ['owner', 'sponsor']) {
+    const calls = []
+    const api = createManagedWalletAuthClient({
+      role,
+      apiBaseUrl: 'https://api.test',
+      cookieReader: () => 'tron_' + role + '_csrf=' + role + '-csrf',
+      fetchImpl: async (url, options) => {
+        calls.push({ url, options })
+        return response(200, { success: true, verified: true, role, transactionCreated: false, transactionSigned: false, broadcast: false })
+      },
+    })
+    const result = await api.renderSignerIdentity()
+    assert.equal(result.verified, true)
+    assert.equal(calls[0].url, 'https://api.test/api/wallet-auth/' + role + '/signer-identity')
+    assert.equal(calls[0].options.method, 'GET')
+    assert.equal(calls[0].options.credentials, 'include')
+    assert.equal(calls[0].options.headers['x-csrf-token'], role + '-csrf')
+    assert.equal(calls[0].options.cache, 'no-store')
+  }
+})
+
 test('client rejects invalid roles and does not persist secrets in browser storage', async () => {
   assert.throws(() => createManagedWalletAuthClient({ role: 'admin' }), /wallet-auth-role-invalid/)
   const api = createManagedWalletAuthClient({ role: 'owner', fetchImpl: async () => response(200, { success: true, enrolled: false }) })
