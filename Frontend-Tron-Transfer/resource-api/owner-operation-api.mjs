@@ -948,14 +948,17 @@ export function createOwnerOperationApi({
         if (!Number.isSafeInteger(expiration) || expiration <= Date.now() + 5000) {
           return reply(res, 409, { success: false, error: 'OWNER_OPERATION_SIGNED_TRANSACTION_EXPIRED', retryAllowed: false }, origin)
         }
+        const tronWeb = makeTronWeb({ fullHost: mainnetHost(env), headers: rpcHeaders(env) })
+        try { await verifySignedTransaction(tronWeb, signed, ownerAddress) }
+        catch (error) {
+          return reply(res, Number.isInteger(error?.status) ? error.status : 409, { success: false, error: String(error?.code || 'OWNER_SIGNED_TRANSACTION_INVALID').slice(0,100), retryAllowed: false }, origin)
+        }
         let claimed
         try { claimed = await ledger.claimBroadcast(operationId, ownerAddress) }
         catch {
           return reply(res, 409, { success: false, error: 'OWNER_OPERATION_BROADCAST_ALREADY_CLAIMED', retryAllowed: false }, origin)
         }
-        const tronWeb = makeTronWeb({ fullHost: mainnetHost(env), headers: rpcHeaders(env) })
         try {
-          await verifySignedTransaction(tronWeb, signed, ownerAddress)
           const result = await broadcastTransaction(tronWeb, signed)
           const responseTxId = String(result?.txid || result?.txID || operation.transaction_id).toLowerCase()
           if (result?.result !== true || responseTxId !== String(operation.transaction_id).toLowerCase()) {
