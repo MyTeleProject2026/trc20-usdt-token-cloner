@@ -28,7 +28,7 @@ export function createManagedWalletAuthClient({
     if (body !== undefined) headers['content-type'] = 'application/json'
     if (enrollmentToken) headers['x-' + walletRole + '-enrollment-token'] = enrollmentToken
     if (csrf) {
-      const token = csrfToken || readCsrfCookie(cookieReader(), walletRole)
+      const token = csrfToken || readCsrfCookie(cookieReader(), 'owner')
       if (!token) throw new Error('WALLET_AUTH_CSRF_TOKEN_MISSING')
       headers['x-csrf-token'] = token
     }
@@ -58,7 +58,7 @@ export function createManagedWalletAuthClient({
     const requestHeaders = { accept: 'application/json', ...headers }
     if (body !== undefined) requestHeaders['content-type'] = 'application/json'
     if (csrf) {
-      const token = csrfToken || readCsrfCookie(cookieReader(), walletRole)
+      const token = csrfToken || readCsrfCookie(cookieReader(), 'owner')
       if (!token) throw new Error('WALLET_AUTH_CSRF_TOKEN_MISSING')
       requestHeaders['x-csrf-token'] = token
     }
@@ -74,24 +74,26 @@ export function createManagedWalletAuthClient({
     return payload
   }
 
-  return Object.freeze({
+  const sharedClient = {
     role: walletRole,
     status: () => request('/status'),
+    session: () => request('/session'),
+    verifyManagedSignerIdentity: () => request('/signer-identity', { method: 'GET', csrf: true }),
+    apiRequest: resourceRequest,
+  }
+  if (walletRole === 'sponsor') return Object.freeze(sharedClient)
+
+  return Object.freeze({
+    ...sharedClient,
     enroll: (password, enrollmentToken, currentPassword) => request('/enroll', {
       method: 'POST', body: { password, currentPassword }, enrollmentToken,
     }),
     login: (password, email) => request('/login', { method: 'POST', body: { password, ...(typeof email === 'string' && email.trim() ? { email: email.trim().toLowerCase() } : {}) } }),
-    session: () => request('/session'),
-    signingChallenge: () => request('/signing-challenge'),
-    verifySigningChallenge: (challengeId, signature) => request('/signing-challenge/verify', {
-      method: 'POST', body: { challengeId, signature }, csrf: true,
-    }),
     sessions: () => request('/sessions'),
     revokeSession: sessionId => request('/sessions/' + encodeURIComponent(String(sessionId)) + '/revoke', { method: 'POST', csrf: true }),
     revokeOtherSessions: () => request('/sessions/revoke-others', { method: 'POST', csrf: true }),
     changePassword: (currentPassword, newPassword) => request('/password/change', { method: 'POST', body: { currentPassword, newPassword }, csrf: true }),
     recoverPassword: (recoveryToken, newPassword) => request('/recover', { method: 'POST', body: { recoveryToken, newPassword } }),
-    apiRequest: resourceRequest,
     logout: () => request('/logout', { method: 'POST', csrf: true }).finally(() => { csrfToken = '' }),
   })
 }

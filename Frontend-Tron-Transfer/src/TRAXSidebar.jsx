@@ -55,12 +55,12 @@ export default function TRAXSidebar({ items, activePage, onNavigate, wallet, onC
       })}
     </nav>
     <div className="trax-sidebar-bottom">
-      {workspace === 'owner' && !collapsed && <div className="trax-sidebar-wallet"><small>OWNER WALLET</small><b>{wallet?.address ? wallet.address.slice(0,8)+'…'+wallet.address.slice(-6) : 'Locked'}</b></div>}
+      {workspace === 'owner' && !collapsed && <div className="trax-sidebar-wallet"><small>APPLICATION SESSION</small><b>{wallet?.address ? wallet.address.slice(0,8)+'…'+wallet.address.slice(-6)  : 'Signed out'}</b></div>}
       <button type="button" className="trax-sidebar-toggle" onClick={() => setCollapsed(value => !value)} aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'} aria-expanded={!collapsed} aria-controls="trax-desktop-workspace-nav">
         {collapsed ? <PanelLeftOpen size={18}/> : <PanelLeftClose size={18}/>}
         {!collapsed && <span>Collapse menu</span>}
       </button>
-      {workspace === 'owner' && !wallet && <button type="button" className="trax-sidebar-connect" onClick={onConnect}>Unlock Owner Wallet</button>}
+      {workspace === 'owner' && !wallet && <button type="button" className="trax-sidebar-connect" onClick={onConnect}>Sign in to application</button>}
       {workspace === 'owner' && wallet && <button type="button" className="trax-sidebar-connect" onClick={onLock}>Lock owner wallet</button>}
     </div>
   </aside>

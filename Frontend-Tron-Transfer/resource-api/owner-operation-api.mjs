@@ -5,7 +5,6 @@ import { createOwnerOperationLedger } from './owner-operation-ledger.mjs'
 import { normalizeMainnetAccountResources, normalizeMainnetPermissionSnapshot, estimateMainnetContractCallEnergy, calculateDeploymentResourceBudget, assertZeroTrxBurnBudget, assertTransactionIntegrity, verifyTransactionSigner, assertTransactionPermission } from '../src/tron-mainnet-preflight.mjs'
 import { sponsorDatabaseConnectionString, databaseTargetIdentityMatches } from './sponsor-api.mjs'
 import { normalizePostgresTlsMode } from './scripts/sponsor-ledger-database-identity.mjs'
-import { assertKmsSignerConfiguration } from './kms-tron-signer.mjs'
 import { assertRenderSignerConfiguration } from './render-tron-signer.mjs'
 
 const { Pool } = pg
@@ -482,7 +481,7 @@ async function preflight(tronWeb, transaction, ownerAddress, contractAddress, { 
 }
 
 export function createOwnerOperationApi({
-  env = process.env, send, authenticateManagedSession, database = null, kmsSigner = null,
+  env = process.env, send, authenticateManagedSession, database = null, managedSigner = null, managedSignerReadyOverride = null,
   fetchImpl = fetch, tronWebFactory = null,
   prepareTransaction = buildUnsigned, preflightTransaction = preflight,
   verifyContractState = verifyContract,
@@ -564,26 +563,20 @@ export function createOwnerOperationApi({
     return pool
   }
   const reply = (res, status, payload, origin) => { send(res, status, payload, origin); return true }
-  const managedSigningRequested = () => env.TRON_RENDER_SIGNING_ENABLED === 'true' || env.TRON_KMS_SIGNING_ENABLED === 'true'
+  const managedSigningRequested = () => env.TRON_RENDER_SIGNING_ENABLED === 'true'
   const managedSigningReady = () => {
-    const renderMode = env.TRON_RENDER_SIGNING_ENABLED === 'true'
-    const kmsMode = env.TRON_KMS_SIGNING_ENABLED === 'true'
-    if (renderMode === kmsMode || typeof kmsSigner?.signPreparedTransaction !== 'function') return false
+    if (typeof managedSignerReadyOverride === 'function') return managedSignerReadyOverride() === true
+    if (!managedSigningRequested() || typeof managedSigner?.signPreparedTransaction !== 'function') return false
     try {
-      if (renderMode) {
-        const tronWeb = makeTronWeb({ fullHost: mainnetHost(env), headers: rpcHeaders(env) })
-        assertRenderSignerConfiguration({ role: 'owner', env, tronWeb })
-        assertRenderSignerConfiguration({ role: 'sponsor', env, tronWeb })
-      } else {
-        assertKmsSignerConfiguration({ role: 'owner', env })
-        assertKmsSignerConfiguration({ role: 'sponsor', env })
-      }
+      const tronWeb = makeTronWeb({ fullHost: mainnetHost(env), headers: rpcHeaders(env) })
+      assertRenderSignerConfiguration({ role: 'owner', env, tronWeb })
+      assertRenderSignerConfiguration({ role: 'sponsor', env, tronWeb })
       return true
     } catch { return false }
   }
   const signingMode = () => managedSigningRequested()
-    ? (managedSigningReady() ? (env.TRON_RENDER_SIGNING_ENABLED === 'true' ? 'render-server' : 'kms-server') : 'managed-unavailable')
-    : 'client-local'
+    ? (managedSigningReady() ? 'render-server' : 'managed-unavailable')
+    : 'render-required'
   const rateBuckets = new Map()
   function consumeRateLimit(sessionId, action) {
     const limits = { prepare: 6, confirm: 3, cancel: 6, read: 30 }
@@ -785,7 +778,7 @@ export function createOwnerOperationApi({
           return reply(res, 409, { success: false, error: 'OWNER_OPERATION_NOT_AWAITING_CONFIRMATION', state: operation.state, retryAllowed: false }, origin)
         }
         const intentHash = String(operation.intent_sha256 || '').trim().toLowerCase()
-        if (input.confirmationPhrase !== CONFIRMATION_PHRASE || String(input.intentSha256 || '').toLowerCase() !== intentHash) {
+        if (String(input.intentSha256 || '').toLowerCase() !== intentHash) {
           return reply(res, 400, { success: false, error: 'OWNER_OPERATION_EXPLICIT_CONFIRMATION_MISMATCH', retryAllowed: false }, origin)
         }
         if (operation.intent?.ownerAddress !== String(env.TRON_OWNER_ADDRESS || '')
@@ -801,22 +794,15 @@ export function createOwnerOperationApi({
           return reply(res, 409, { success: false, error: operation.operation_type === 'usdt-transfer' ? 'OWNER_USDT_CONTRACT_ADDRESS_NOT_OFFICIAL' : 'OWNER_OPERATION_CONTRACT_ADDRESS_MISMATCH', retryAllowed: false }, origin)
         }
         const preparedUnsigned = operation.receipt?.unsignedTransaction
-        const signedCandidate = input.signedTransaction
-        const managedSigningRequestedNow = managedSigningRequested()
-        const managedSigningAvailable = managedSigningRequestedNow && managedSigningReady()
-        if (managedSigningRequestedNow && !managedSigningAvailable) {
-          return reply(res, 503, { success: false, error: env.TRON_RENDER_SIGNING_ENABLED === 'true' ? 'OWNER_RENDER_SIGNER_UNAVAILABLE' : 'OWNER_KMS_SIGNER_UNAVAILABLE', retryAllowed: false }, origin)
+        const managedSigningAvailable = managedSigningRequested() && managedSigningReady()
+        if (!managedSigningAvailable) {
+          return reply(res, 503, { success: false, error: 'OWNER_RENDER_SIGNER_REQUIRED', retryAllowed: false }, origin)
         }
-        if (managedSigningAvailable && signedCandidate !== undefined) {
-          return reply(res, 400, { success: false, error: 'OWNER_MANAGED_SIGNER_DOES_NOT_ACCEPT_CLIENT_SIGNATURE', retryAllowed: false }, origin)
+        if (input.signedTransaction !== undefined) {
+          return reply(res, 400, { success: false, error: 'OWNER_RENDER_SIGNER_DOES_NOT_ACCEPT_CLIENT_SIGNATURE', retryAllowed: false }, origin)
         }
-        const clientSignatureValid = signedCandidate && typeof signedCandidate === 'object' && !Array.isArray(signedCandidate)
-          && Array.isArray(signedCandidate.signature) && signedCandidate.signature.length === 1
-          && /^[0-9a-f]{130}$/i.test(String(signedCandidate.signature[0] || ''))
-          && String(signedCandidate.txID || '').toLowerCase() === String(preparedUnsigned?.txID || '').toLowerCase()
-          && String(signedCandidate.raw_data_hex || '').toLowerCase() === String(preparedUnsigned?.raw_data_hex || '').toLowerCase()
-        if (!preparedUnsigned || (!managedSigningAvailable && !clientSignatureValid)) {
-          return reply(res, 409, { success: false, error: 'OWNER_SIGNED_TRANSACTION_MISMATCH', retryAllowed: true }, origin)
+        if (!preparedUnsigned) {
+          return reply(res, 409, { success: false, error: 'OWNER_PREPARED_TRANSACTION_MISSING', retryAllowed: false }, origin)
         }
         let claimed
         try { claimed = await ledger.claimConfirmation(operationId, String(env.TRON_OWNER_ADDRESS || '')) }
@@ -869,13 +855,13 @@ export function createOwnerOperationApi({
             if (migration.rows?.[0]?.checksum !== OWNER_NATIVE_TRX_MIGRATION_SHA256) fail('OWNER_NATIVE_TRX_MIGRATION_NOT_APPLIED', 503)
             verifyOwnerNativeTrxTransferIntent({ tronWeb, transaction: unsigned, ownerAddress, recipientAddress: normalized.args[0], amountSun: normalized.args[1] })
           }
-          let signed = signedCandidate
+          let signed
           if (managedSigningAvailable) {
-            const kmsResult = await kmsSigner.signPreparedTransaction({ role: 'owner', transaction: unsigned })
-            if (kmsResult?.signerAddress !== ownerAddress || !kmsResult?.signedTransaction) {
+            const managedResult = await managedSigner.signPreparedTransaction({ role: 'owner', transaction: unsigned })
+            if (managedResult?.signerAddress !== ownerAddress || !managedResult?.signedTransaction) {
               fail('OWNER_MANAGED_SIGNER_IDENTITY_MISMATCH', 503)
             }
-            signed = kmsResult.signedTransaction
+            signed = managedResult.signedTransaction
           }
           await verifySignedTransaction(tronWeb, signed, ownerAddress)
           if (normalized.operationType === 'usdt-transfer') verifyUsdtTransferIntent({ tronWeb, transaction: signed, ownerAddress, contractAddress: claimed.contract_address, recipientAddress: normalized.args[0], amountBaseUnits: normalized.args[1] })
