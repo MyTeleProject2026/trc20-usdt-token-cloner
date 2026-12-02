@@ -199,6 +199,20 @@ test('Owner and Sponsor session enrollment and CSRF headers are permitted by the
   assert.ok(allowedHeaders.includes('x-owner-csrf-token'))
 })
 
+test('dedicated staging frontend origin is allowed by Resource API CORS', async (t) => {
+  const { createServer } = await import('../server.js')
+  const server = createServer()
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+  t.after(() => new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve())))
+  const origin = 'https://tron-transfer-staging.onrender.com'
+  const response = await fetch('http://127.0.0.1:' + server.address().port + '/api/sponsor/intent', {
+    method: 'OPTIONS',
+    headers: { origin, 'access-control-request-method': 'POST', 'access-control-request-headers': 'content-type, x-csrf-token' },
+  })
+  assert.equal(response.status, 204)
+  assert.equal(response.headers.get('access-control-allow-origin'), origin)
+})
+
 test('Resource API CORS preflight still rejects an unapproved browser origin', async (t) => {
   const { createServer } = await import('../server.js')
   const server = createServer()
