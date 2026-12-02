@@ -21,6 +21,7 @@ export const TATUM_MAINNET_RPC = 'https://tron-mainnet.gateway.tatum.io'
 export const TRONSCAN_MAINNET_API = 'https://apilist.tronscanapi.com'
 export const OFFICIAL_MAINNET_USDT = 'TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t'
 export const ALLOWED_ORIGINS = new Set([
+  'https://tron-transfer-0hfh.onrender.com',
   'https://tron-transfer.onrender.com',
   'http://localhost:5173',
   'http://127.0.0.1:5173',
