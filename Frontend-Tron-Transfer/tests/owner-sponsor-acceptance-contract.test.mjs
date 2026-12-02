@@ -34,10 +34,11 @@ test('Owner write confirmation is bound to durable intent and repeats Mainnet pr
   assert.ok(api.includes('await preflightTransaction(tronWeb, unsigned, ownerAddress'))
   assert.ok(api.includes('verifyUnsignedTransaction(tronWeb, unsigned)'))
   assert.ok(api.includes('await verifySignedTransaction(tronWeb, signed, ownerAddress)'))
-  for (const state of ["transition('signed'", "transition('broadcast-unknown'", "transition('broadcast'", "transition('confirmed'"]) {
-    assert.ok(api.includes(state), 'Owner ledger lifecycle missing ' + state)
-  }
-  assert.ok(api.includes('reconcileTransaction(transactionId'), 'Owner must reconcile the original transaction against solidified Mainnet')
+  assert.ok(api.includes("transition('signed'"), 'Owner signing must durably persist the signature')
+  assert.ok(api.includes("route && action === 'broadcast'"), 'Broadcast must be a separate authenticated action')
+  assert.ok(api.includes('ledger.claimBroadcast(operationId'), 'Broadcast approval must be atomically claimed once')
+  assert.ok(api.includes("confirmationPhrase !== 'CONFIRM TRON MAINNET OWNER BROADCAST'"), 'Broadcast requires its own explicit phrase')
+  assert.ok(api.includes('reconcileTransaction(operation.transaction_id'), 'Broadcast must reconcile the original transaction against solidified Mainnet')
 })
 
 test('Sponsor write confirmation is bound to a reserved durable operation and paused-ledger guard', async () => {

@@ -24,9 +24,9 @@ function addressFromPrivateKey(privateKey, tronWeb) {
   return tronWeb.address.fromHex('41' + evmAddress.slice(2))
 }
 
-function resolveRenderSignerConfiguration({ role, env = process.env, enabled = env.TRON_RENDER_SIGNING_ENABLED === 'true', tronWeb } = {}) {
+function resolveRenderSignerConfiguration({ role, env = process.env, enabled = env.TRON_RENDER_SIGNING_ENABLED === 'true', acceptanceOnly = false, tronWeb } = {}) {
   if (!ROLE_CONFIG[role]) fail('RENDER_SIGNER_ROLE_INVALID', 400)
-  if (!enabled) fail('RENDER_SIGNING_DISABLED', 423)
+  if (!enabled && !(acceptanceOnly && env.TRON_RENDER_SIGNER_ACCEPTANCE_ENABLED === 'true')) fail('RENDER_SIGNING_DISABLED', 423)
   if (!tronWeb?.address?.fromHex) fail('RENDER_SIGNER_TRON_ADAPTER_REQUIRED', 503)
 
   const ownerAddress = String(env.TRON_OWNER_ADDRESS || env.TRON_OWNER_WALLET_ADDRESS || '').trim()
@@ -56,11 +56,11 @@ export function assertRenderSignerConfiguration(options = {}) {
   return Object.freeze({ role: config.role, expectedAddress: config.expectedAddress })
 }
 
-export async function createRenderTronSigner({ env = process.env, tronWeb } = {}) {
+export async function createRenderTronSigner({ env = process.env, tronWeb, acceptanceOnly = false } = {}) {
   if (!tronWeb?.address?.fromHex) throw new TypeError('A Mainnet TronWeb address adapter is required')
 
   function verifyWalletIdentity(role) {
-    const config = resolveRenderSignerConfiguration({ role, env, tronWeb })
+    const config = resolveRenderSignerConfiguration({ role, env, tronWeb, ...(acceptanceOnly ? { enabled: false, acceptanceOnly: true } : {}) })
     return Object.freeze({
       role,
       address: config.expectedAddress,
@@ -72,7 +72,7 @@ export async function createRenderTronSigner({ env = process.env, tronWeb } = {}
   }
 
   function verifySigningCapability(role) {
-    const config = resolveRenderSignerConfiguration({ role, env, tronWeb })
+    const config = resolveRenderSignerConfiguration({ role, env, tronWeb, ...(acceptanceOnly ? { enabled: false, acceptanceOnly: true } : {}) })
     const challenge = randomBytes(32)
     const digest = createHash('sha256')
       .update('TRON_TRANSFER_RENDER_SIGNER_ACCEPTANCE:')
