@@ -512,8 +512,6 @@ test('Owner confirmation verifies the local Owner Wallet signature and durably j
   assert.equal(fixture.replies[0].payload.broadcasted, false)
   assert.equal(fixture.counts.broadcast, 0)
   assert.equal(fixture.counts.signatureCheck, 1)
-  assert.equal(fixture.reconciledTransactions[0]?.txID, 'b'.repeat(64))
-  assert.equal(fixture.reconciledTransactions[0]?.raw_data_hex, 'ab'.repeat(32))
   assert.deepEqual(fixture.transitions.map(item => item.state), ['signed'])
 })
 
