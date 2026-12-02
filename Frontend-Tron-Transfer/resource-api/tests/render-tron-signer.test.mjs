@@ -85,3 +85,43 @@ test('Render Owner and Sponsor real-key acceptance signs a synthetic digest, rec
     assert.equal('privateKey' in result, false)
   }
 })
+
+
+test('Render acceptance-only mode verifies both role keys while transaction signing remains disabled', async () => {
+  const acceptanceEnv = {
+    ...env,
+    TRON_RENDER_SIGNING_ENABLED: 'false',
+    TRON_RENDER_SIGNER_ACCEPTANCE_ENABLED: 'true',
+    TRON_KMS_SIGNING_ENABLED: 'false',
+  }
+  assert.throws(
+    () => assertRenderSignerConfiguration({ role: 'owner', env: acceptanceEnv, tronWeb }),
+    error => error.code === 'RENDER_SIGNING_DISABLED',
+  )
+  const signer = await createRenderTronSigner({ env: acceptanceEnv, tronWeb, acceptanceOnly: true })
+  for (const [role, expectedAddress] of [['owner', OWNER], ['sponsor', SPONSOR]]) {
+    const identity = signer.verifyWalletIdentity(role)
+    assert.equal(identity.address, expectedAddress)
+    assert.equal(identity.signingEnabled, false)
+    assert.equal(identity.transactionSigned, false)
+    assert.equal(identity.broadcast, false)
+    const result = signer.verifySigningCapability(role)
+    assert.equal(result.address, expectedAddress)
+    assert.equal(result.signatureRecoveryVerified, true)
+    assert.equal(result.transactionCreated, false)
+    assert.equal(result.broadcast, false)
+  }
+  const rawDataHex = '01'.repeat(32)
+  const txID = createHash('sha256').update(Buffer.from(rawDataHex, 'hex')).digest('hex')
+  await assert.rejects(
+    signer.signPreparedTransaction({ role: 'owner', transaction: { txID, raw_data_hex: rawDataHex } }),
+    error => error.code === 'RENDER_SIGNING_DISABLED',
+  )
+})
+
+test('Render acceptance-only mode refuses when its explicit flag is absent', async () => {
+  const acceptanceEnv = { ...env, TRON_RENDER_SIGNING_ENABLED: 'false', TRON_RENDER_SIGNER_ACCEPTANCE_ENABLED: 'false' }
+  const signer = await createRenderTronSigner({ env: acceptanceEnv, tronWeb, acceptanceOnly: true })
+  assert.throws(() => signer.verifyWalletIdentity('owner'), error => error.code === 'RENDER_SIGNING_DISABLED')
+  assert.throws(() => signer.verifySigningCapability('sponsor'), error => error.code === 'RENDER_SIGNING_DISABLED')
+})
