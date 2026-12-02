@@ -19,7 +19,7 @@ function makeRequest(method, headers = {}, body = null) {
   }
 }
 
-function makeApi({ recoveredAddress = owner, now = () => 1_800_000_000_000, recordAcceptance = async () => true, managedSigner = null, env = { TRON_RENDER_SIGNING_ENABLED: 'true' } } = {}) {
+function makeApi({ recoveredAddress = owner, now = () => 1_800_000_000_000, recordAcceptance = async () => true, managedSigner = null, env = { TRON_RENDER_SIGNING_ENABLED: 'false', TRON_RENDER_SIGNER_ACCEPTANCE_ENABLED: 'true', TRON_KMS_SIGNING_ENABLED: 'false' } } = {}) {
   const replies = []
   const api = createWalletSignerAcceptanceApi({
     env,
@@ -297,6 +297,18 @@ test('Render signer identity route stays unavailable when the explicit server-si
   assert.equal(replies.pop().status, 423)
 })
 
+
+test('Render signer acceptance refuses when transaction signing is enabled', async () => {
+  const { api, replies } = makeApi({
+    env: { TRON_RENDER_SIGNING_ENABLED: 'true', TRON_RENDER_SIGNER_ACCEPTANCE_ENABLED: 'true', TRON_KMS_SIGNING_ENABLED: 'false' },
+    managedSigner: {
+      verifyWalletIdentity: async role => ({ address: role === 'owner' ? owner : sponsor }),
+      verifySigningCapability: async role => ({ role, address: role === 'owner' ? owner : sponsor, digest: 'a'.repeat(64), signatureRecoveryVerified: true, transactionCreated: false, broadcast: false }),
+    },
+  })
+  await api.handle(makeRequest('GET', { origin, 'x-owner-csrf-token': 'owner-csrf' }), {}, new URL('https://api.test/api/wallet-auth/owner/signer-identity'), origin)
+  assert.equal(replies.pop().status, 423)
+})
 
 test('Render signer identity audit requires role-specific CSRF proof', async () => {
   const { api, replies } = makeApi({
