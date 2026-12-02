@@ -40,6 +40,27 @@ test('Render signer remains disabled unless the explicit Render signing flag is 
   assert.throws(() => assertRenderSignerConfiguration({ role: 'owner', env: { ...env, TRON_RENDER_SIGNING_ENABLED: 'false' }, tronWeb }), error => error.code === 'RENDER_SIGNING_DISABLED')
 })
 
+
+test('acceptance-only Render mode verifies real role keys while transaction signing stays disabled', async () => {
+  const acceptanceEnv = { ...env, TRON_RENDER_SIGNING_ENABLED: 'false', TRON_RENDER_SIGNER_ACCEPTANCE_ENABLED: 'true' }
+  const signer = await createRenderTronSigner({ env: acceptanceEnv, tronWeb, acceptanceOnly: true })
+  for (const [role, expectedAddress] of [['owner', OWNER], ['sponsor', SPONSOR]]) {
+    const identity = signer.verifyWalletIdentity(role)
+    const capability = signer.verifySigningCapability(role)
+    assert.equal(identity.address, expectedAddress)
+    assert.equal(capability.address, expectedAddress)
+    assert.equal(capability.signatureRecoveryVerified, true)
+    assert.equal(capability.transactionCreated, false)
+    assert.equal(capability.broadcast, false)
+  }
+  const rawDataHex = '01'.repeat(32)
+  const txID = createHash('sha256').update(Buffer.from(rawDataHex, 'hex')).digest('hex')
+  await assert.rejects(
+    signer.signPreparedTransaction({ role: 'owner', transaction: { txID, raw_data_hex: rawDataHex } }),
+    error => error.code === 'RENDER_SIGNING_DISABLED'
+  )
+})
+
 test('Owner and Sponsor signatures recover to their own addresses and preserve exact unsigned transaction bytes', async () => {
   const signer = await createRenderTronSigner({ env, tronWeb })
   const rawDataHex = '01'.repeat(32)
