@@ -605,7 +605,7 @@ export function createOwnerOperationApi({
 
   async function handle(req, res, url, origin) {
     const path = url.pathname
-    const route = path.match(/^\/api\/owner\/operations\/([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})(?:\/(confirm|cancel))?$/i)
+    const route = path.match(/^\/api\/owner\/operations\/([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})(?:\/(confirm|broadcast|cancel))?$/i)
     const operationId = route?.[1] || ''
     const action = route?.[2] || ''
     const listRoute = path === '/api/owner/operations'
@@ -888,44 +888,12 @@ export function createOwnerOperationApi({
             transactionId,
             receipt: { unsignedTransaction: unsigned, signedTransaction: signed, preflight: freshPreflight, intentSha256: intentHash },
           })
-          await transition('broadcast-unknown')
-          let broadcast
-          try { broadcast = await broadcastTransaction(tronWeb, signed) } catch { broadcast = null }
-          if (broadcast?.result === true) {
-            const responseTxId = String(broadcast.txid || broadcast.txID || transactionId).toLowerCase()
-            if (responseTxId !== transactionId) fail('OWNER_BROADCAST_TRANSACTION_ID_MISMATCH', 409)
-            await transition('broadcast')
-          }
-          let reconciliation
-          try { reconciliation = await reconcileTransaction(transactionId, ownerAddress, claimed.contract_address, { fetchImpl: pacedFetch, env, tronWeb, expectedTransaction: unsigned }) }
-          catch { reconciliation = { solidified: false, status: 'receipt-check-unavailable' } }
-          if (reconciliation?.solidified && reconciliation.success === true) {
-            await transition('confirmed', {
-              blockNumber: reconciliation.blockNumber,
-              receipt: { signedTransaction: signed, preflight: freshPreflight, reconciliation },
-            })
-            return reply(res, 200, {
-              success: true, operationId, state, transactionId,
-              blockNumber: reconciliation.blockNumber, result: reconciliation.status,
-              solidified: true, retryAllowed: false,
-            }, origin)
-          }
-          if (reconciliation?.solidified && reconciliation.success === false) {
-            await transition('failed', {
-              failureCode: String(reconciliation.status || 'SOLIDIFIED_EXECUTION_FAILED').slice(0, 100),
-              blockNumber: reconciliation.blockNumber,
-              receipt: { signedTransaction: signed, preflight: freshPreflight, reconciliation },
-            })
-            return reply(res, 422, {
-              success: false, operationId, state, transactionId,
-              blockNumber: reconciliation.blockNumber, result: reconciliation.status,
-              solidified: true, retryAllowed: false,
-            }, origin)
-          }
-          return reply(res, 202, {
-            success: false, operationId, state, transactionId,
-            solidified: false, reconciliation: reconciliation?.status || 'pending-or-unknown',
-            note: 'The signed transaction is durably recorded. Do not retry or create a replacement operation. Refresh this operation to reconcile its Mainnet receipt.',
+          return reply(res, 200, {
+            success: true, operationId, state: 'signed', transactionId,
+            signerAddress: managedSigningAvailable ? String(env.TRON_OWNER_ADDRESS || '') : null,
+            requiresSeparateBroadcastApproval: true,
+            broadcasted: false,
+            note: 'The signed transaction is durably stored. No Mainnet broadcast was attempted. A separate Owner broadcast approval is required.',
             retryAllowed: false,
           }, origin)
         } catch (error) {
@@ -939,6 +907,75 @@ export function createOwnerOperationApi({
             error: String(error?.code || error?.message || 'OWNER_OPERATION_CONFIRMATION_FAILED').slice(0, 100),
             retryAllowed: false,
           }, origin)
+        }
+      }
+
+      if (req.method === 'POST' && route && action === 'broadcast') {
+        if (!executionGateEnabled(env)) {
+          return reply(res, 423, { success: false, error: 'OWNER_OPERATION_EXECUTION_GATES_DISABLED', executionEnabled: false, retryAllowed: false }, origin)
+        }
+        const input = await readBody(req)
+        const ownerAddress = String(env.TRON_OWNER_ADDRESS || '')
+        const operation = await ledger.get(operationId, ownerAddress)
+        if (!operation) return reply(res, 404, { success: false, error: 'OWNER_OPERATION_NOT_FOUND' }, origin)
+        if (operation.state !== 'signed') {
+          return reply(res, 409, { success: false, error: 'OWNER_OPERATION_NOT_AWAITING_BROADCAST_APPROVAL', state: operation.state, retryAllowed: false }, origin)
+        }
+        const intentHash = String(operation.intent_sha256 || '').trim().toLowerCase()
+        const signed = operation.receipt?.signedTransaction
+        const unsigned = operation.receipt?.unsignedTransaction
+        if (input.confirmationPhrase !== 'CONFIRM TRON MAINNET OWNER BROADCAST'
+          || String(input.intentSha256 || '').toLowerCase() !== intentHash
+          || String(input.transactionId || '').toLowerCase() !== String(operation.transaction_id || '').toLowerCase()) {
+          return reply(res, 400, { success: false, error: 'OWNER_OPERATION_BROADCAST_APPROVAL_MISMATCH', retryAllowed: false }, origin)
+        }
+        if (operation.intent?.ownerAddress !== ownerAddress
+          || operation.intent?.contractAddress !== operation.contract_address
+          || operationIntentHash(operation.operation_type, operation.intent) !== intentHash
+          || !signed || !unsigned || !TXID.test(String(operation.transaction_id || ''))
+          || String(signed.txID || '').toLowerCase() !== String(operation.transaction_id).toLowerCase()
+          || String(unsigned.txID || '').toLowerCase() !== String(operation.transaction_id).toLowerCase()) {
+          return reply(res, 409, { success: false, error: 'OWNER_OPERATION_SIGNED_LEDGER_INTEGRITY_FAILED', retryAllowed: false }, origin)
+        }
+        const expectedContractAddress = operation.operation_type === 'trx-transfer' ? 'TRX'
+          : operation.operation_type === 'usdt-transfer' ? OFFICIAL_USDT_MAINNET_CONTRACT
+          : String(env.TRAX_CONTRACT_ADDRESS || '')
+        if (!expectedContractAddress || operation.contract_address !== expectedContractAddress
+          || operation.contract_address !== String(input.contractAddress || '')) {
+          return reply(res, 409, { success: false, error: 'OWNER_OPERATION_CONTRACT_ADDRESS_MISMATCH', retryAllowed: false }, origin)
+        }
+        const expiration = Number(unsigned?.raw_data?.expiration)
+        if (!Number.isSafeInteger(expiration) || expiration <= Date.now() + 5000) {
+          return reply(res, 409, { success: false, error: 'OWNER_OPERATION_SIGNED_TRANSACTION_EXPIRED', retryAllowed: false }, origin)
+        }
+        let claimed
+        try { claimed = await ledger.claimBroadcast(operationId, ownerAddress) }
+        catch {
+          return reply(res, 409, { success: false, error: 'OWNER_OPERATION_BROADCAST_ALREADY_CLAIMED', retryAllowed: false }, origin)
+        }
+        const tronWeb = makeTronWeb({ fullHost: mainnetHost(env), headers: rpcHeaders(env) })
+        try {
+          await verifySignedTransaction(tronWeb, signed, ownerAddress)
+          const result = await broadcastTransaction(tronWeb, signed)
+          const responseTxId = String(result?.txid || result?.txID || operation.transaction_id).toLowerCase()
+          if (result?.result !== true || responseTxId !== String(operation.transaction_id).toLowerCase()) {
+            return reply(res, 202, { success: false, operationId, state: 'broadcast-unknown', transactionId: operation.transaction_id, broadcasted: 'unknown', retryAllowed: false, note: 'Broadcast outcome is uncertain. Do not retry; reconcile this transaction ID.' }, origin)
+          }
+          await ledger.transition({ operationId, ownerAddress, nextState: 'broadcast', transactionId: operation.transaction_id })
+          let reconciliation
+          try { reconciliation = await reconcileTransaction(operation.transaction_id, ownerAddress, operation.contract_address, { fetchImpl: pacedFetch, env, tronWeb, expectedTransaction: unsigned }) }
+          catch { reconciliation = { solidified: false, status: 'receipt-check-unavailable' } }
+          if (reconciliation?.solidified && reconciliation.success === true) {
+            await ledger.transition({ operationId, ownerAddress, nextState: 'confirmed', blockNumber: reconciliation.blockNumber, receipt: { reconciliation } })
+            return reply(res, 200, { success: true, operationId, state: 'confirmed', transactionId: operation.transaction_id, blockNumber: reconciliation.blockNumber, result: reconciliation.status, solidified: true, retryAllowed: false }, origin)
+          }
+          if (reconciliation?.solidified && reconciliation.success === false) {
+            await ledger.transition({ operationId, ownerAddress, nextState: 'failed', blockNumber: reconciliation.blockNumber, failureCode: String(reconciliation.status || 'SOLIDIFIED_EXECUTION_FAILED').slice(0,100), receipt: { reconciliation } })
+            return reply(res, 422, { success: false, operationId, state: 'failed', transactionId: operation.transaction_id, blockNumber: reconciliation.blockNumber, result: reconciliation.status, solidified: true, retryAllowed: false }, origin)
+          }
+          return reply(res, 202, { success: true, operationId, state: 'broadcast', transactionId: operation.transaction_id, solidified: false, reconciliation: reconciliation?.status || 'pending-or-unknown', retryAllowed: false }, origin)
+        } catch (error) {
+          return reply(res, Number.isInteger(error?.status) ? error.status : 503, { success: false, operationId, state: 'broadcast-unknown', transactionId: operation.transaction_id, error: String(error?.code || error?.message || 'OWNER_BROADCAST_OUTCOME_UNKNOWN').slice(0,100), retryAllowed: false }, origin)
         }
       }
 
