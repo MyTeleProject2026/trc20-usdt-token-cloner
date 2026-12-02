@@ -459,6 +459,7 @@ function makeExecutionFixture(overrides = {}) {
   const ledger = {
     async get() { return { ...operation, state: transitions.at(-1)?.state || operation.state } },
     async claimConfirmation() { operation.state = 'confirming'; return { ...operation } },
+    async claimBroadcast() { if (operation.state !== 'signed') throw new Error('already-claimed'); operation.state = 'broadcast-unknown'; return { ...operation } },
     async transition(input) {
       if (input.nextState === 'signed' && overrides.persistSignedFailure) throw new Error('durable signed transaction write failed')
       transitions.push({ state: input.nextState, ...input })
@@ -496,7 +497,7 @@ function makeExecutionFixture(overrides = {}) {
   return { api, operation, intentSha256, transitions, counts, replies, reconciledTransactions, ledger }
 }
 
-test('Owner confirmation verifies the encrypted local Owner Wallet signature and durably journals before broadcast', async () => {
+test('Owner confirmation verifies the local Owner Wallet signature and durably journals without broadcasting', async () => {
   const fixture = makeExecutionFixture()
   const req = request('POST', {
     confirmationPhrase: 'CONFIRM TRON MAINNET OWNER OPERATION',
@@ -506,16 +507,18 @@ test('Owner confirmation verifies the encrypted local Owner Wallet signature and
   })
   await fixture.api.handle(req, response(), new URL('https://api.test/api/owner/operations/a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11/confirm'), 'https://tron-transfer.onrender.com')
   assert.equal(fixture.replies[0].status, 200)
-  assert.equal(fixture.replies[0].payload.state, 'confirmed')
-  assert.equal(fixture.counts.broadcast, 1)
+  assert.equal(fixture.replies[0].payload.state, 'signed')
+  assert.equal(fixture.replies[0].payload.requiresSeparateBroadcastApproval, true)
+  assert.equal(fixture.replies[0].payload.broadcasted, false)
+  assert.equal(fixture.counts.broadcast, 0)
   assert.equal(fixture.counts.signatureCheck, 1)
   assert.equal(fixture.reconciledTransactions[0]?.txID, 'b'.repeat(64))
   assert.equal(fixture.reconciledTransactions[0]?.raw_data_hex, 'ab'.repeat(32))
-  assert.deepEqual(fixture.transitions.map(item => item.state), ['signed', 'broadcast-unknown', 'broadcast', 'confirmed'])
+  assert.deepEqual(fixture.transitions.map(item => item.state), ['signed'])
 })
 
 
-test('Owner confirmation uses the server KMS signer only when the explicit KMS gate is enabled', async () => {
+test('Owner confirmation uses the configured managed signer and stops before broadcast', async () => {
   const signedTransaction = {
     txID: 'b'.repeat(64), raw_data_hex: 'ab'.repeat(32),
     raw_data: { expiration: Date.now() + 60_000 }, signature: ['c'.repeat(130)],
@@ -545,9 +548,50 @@ test('Owner confirmation uses the server KMS signer only when the explicit KMS g
   assert.equal(fixture.replies[0].status, 200, JSON.stringify(fixture.replies[0]))
   assert.equal(kmsCalls, 1)
   assert.equal(fixture.counts.signatureCheck, 1)
-  assert.equal(fixture.counts.broadcast, 1)
-  assert.deepEqual(fixture.transitions.map(item => item.state), ['signed', 'broadcast-unknown', 'broadcast', 'confirmed'])
+  assert.equal(fixture.counts.broadcast, 0)
+  assert.equal(fixture.replies[0].payload.requiresSeparateBroadcastApproval, true)
+  assert.deepEqual(fixture.transitions.map(item => item.state), ['signed'])
   assert.deepEqual(fixture.transitions[0].receipt.signedTransaction, signedTransaction)
+})
+
+test('Owner broadcast requires a second explicit approval and atomically claims the signed transaction', async () => {
+  const fixture = makeExecutionFixture()
+  fixture.operation.state = 'signed'
+  fixture.operation.transaction_id = 'b'.repeat(64)
+  fixture.operation.receipt.signedTransaction = {
+    txID: 'b'.repeat(64), raw_data_hex: 'ab'.repeat(32),
+    raw_data: { expiration: Date.now() + 60_000 }, signature: ['a'.repeat(130)],
+  }
+  await fixture.api.handle(request('POST', {
+    confirmationPhrase: 'CONFIRM TRON MAINNET OWNER BROADCAST',
+    intentSha256: fixture.intentSha256,
+    transactionId: 'b'.repeat(64),
+    contractAddress: contract,
+  }), response(), new URL('https://api.test/api/owner/operations/a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11/broadcast'), 'https://tron-transfer.onrender.com')
+  assert.equal(fixture.replies[0].status, 200, JSON.stringify(fixture.replies[0]))
+  assert.equal(fixture.replies[0].payload.state, 'confirmed')
+  assert.equal(fixture.counts.broadcast, 1)
+  assert.equal(fixture.counts.signatureCheck, 1)
+  assert.deepEqual(fixture.transitions.map(item => item.state), ['broadcast','confirmed'])
+})
+
+test('Owner broadcast rejects requests without the separate broadcast confirmation phrase', async () => {
+  const fixture = makeExecutionFixture()
+  fixture.operation.state = 'signed'
+  fixture.operation.transaction_id = 'b'.repeat(64)
+  fixture.operation.receipt.signedTransaction = {
+    txID: 'b'.repeat(64), raw_data_hex: 'ab'.repeat(32),
+    raw_data: { expiration: Date.now() + 60_000 }, signature: ['a'.repeat(130)],
+  }
+  await fixture.api.handle(request('POST', {
+    confirmationPhrase: 'CONFIRM TRON MAINNET OWNER OPERATION',
+    intentSha256: fixture.intentSha256,
+    transactionId: 'b'.repeat(64),
+    contractAddress: contract,
+  }), response(), new URL('https://api.test/api/owner/operations/a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11/broadcast'), 'https://tron-transfer.onrender.com')
+  assert.equal(fixture.replies[0].status, 400)
+  assert.equal(fixture.counts.broadcast, 0)
+  assert.equal(fixture.operation.state, 'signed')
 })
 
 test('Owner confirmation refuses KMS mode when the signer adapter is unavailable', async () => {
