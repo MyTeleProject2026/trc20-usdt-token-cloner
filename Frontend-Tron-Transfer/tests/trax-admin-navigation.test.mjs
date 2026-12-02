@@ -159,29 +159,30 @@ test('desktop sidebar clearly identifies the active workspace context', async ()
 })
 
 
-test('Sponsor Activity reads authenticated durable ledger records separately from local browser history', async () => {
+test('Sponsor Activity reads authenticated durable ledger records under the shared application session', async () => {
   const sponsor = await read('../src/SponsorWalletManager.jsx')
   const api = await read('../resource-api/sponsor-api.mjs')
   assert.ok(sponsor.includes("'/api/sponsor/operations?limit=50'"))
   assert.ok(sponsor.includes("createManagedWalletAuthClient({ role: 'sponsor'"))
-  assert.ok(sponsor.includes('One Owner Admin sign-in authorizes both workspaces and establishes the paired Sponsor role session.'))
-  assert.ok(sponsor.includes('credentials: \'include\''))
-  assert.ok(sponsor.includes("body: { intentId: intent.intentId, confirmPhrase: intent.confirmationPhrase }"))
-  assert.ok(sponsor.includes('wallet?.privateKey ? createSponsorTronWeb(wallet.privateKey) : null'), 'the imported local Sponsor key must initialize only the local TronWeb signer')
-  assert.ok(sponsor.includes('The private key is not sent to the Resource API.'))
+  assert.ok(sponsor.includes('Access is provided by the single application authentication session.'))
+  assert.ok(sponsor.includes("credentials: 'include'"))
+  assert.ok(sponsor.includes("body: { intentId: intent.intentId, autoExecute: true }"))
+  assert.ok(sponsor.includes('tron_app_csrf'))
+  assert.ok(!sponsor.includes('wallet?.privateKey'))
   const operationStart = sponsor.indexOf('async function submitResourceTransaction')
   const operationEnd = sponsor.indexOf('async function runResourceAutomation', operationStart)
   const operationSource = sponsor.slice(operationStart, operationEnd)
-  assert.ok(!operationSource.includes('wallet.privateKey'), 'the local private key must not be included in Sponsor API request bodies')
-  assert.ok(!operationSource.includes('privateKey:'), 'the Sponsor API request body must not contain a privateKey field')
+  assert.ok(!operationSource.includes('wallet.privateKey'))
+  assert.ok(!operationSource.includes('privateKey:'))
+  assert.ok(!operationSource.includes('confirmPhrase'))
+  assert.ok(operationSource.includes('autoExecute: true'))
   assert.ok(sponsor.includes('durableOperations'))
   assert.ok(sponsor.includes('Refresh durable ledger'))
   assert.ok(sponsor.includes('Local browser history is shown separately'))
-  assert.ok(sponsor.includes("setDurableOperations([])") && sponsor.includes("setDurableLedgerState('idle')"), 'clear previous wallet ledger records on lock or account change')
+  assert.ok(sponsor.includes("setDurableOperations([])") && sponsor.includes("setDurableLedgerState('idle')"))
   assert.ok(api.includes("req.method === 'GET' && path === '/api/sponsor/operations'"))
   assert.ok(api.includes('WHERE sponsor_address=$1 ORDER BY created_at DESC LIMIT $2'))
 })
-
 
 test('Owner and Sponsor workspaces mount exclusively so inactive page effects cannot execute', async () => {
   const app = await read('../src/App.jsx')
@@ -189,7 +190,8 @@ test('Owner and Sponsor workspaces mount exclusively so inactive page effects ca
   assert.match(app, /: <OwnerWorkspaceErrorBoundary/)
   assert.doesNotMatch(app, /<div hidden=\{!sponsorWorkspace\}/)
   assert.doesNotMatch(app, /<div hidden=\{sponsorWorkspace\}/)
-  assert.match(app, /workspaceActive ownerAdminPassword=\{ownerAdminPassword\}/)
+  assert.match(app, /workspaceActive/)
+  assert.ok(app.includes('onLogout={lockWallet}'))
 })
 
 test('Owner withdrawals are split into dedicated Native TRX and official USDT pages', async () => {

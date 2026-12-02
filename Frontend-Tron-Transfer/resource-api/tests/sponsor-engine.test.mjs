@@ -26,10 +26,10 @@ function configuredEnv(overrides = {}) {
     ...overrides,
   }
 }
-async function signAndSubmitLocally(engine, localWallet, input) {
+async function simulateRenderSignerAndSubmit(engine, renderSignerTestAdapter, input) {
   const prepared = await engine.prepare(input)
   if (!prepared.success) return prepared
-  const signedTransaction = await localWallet.trx.sign(prepared.transaction)
+  const signedTransaction = await renderSignerTestAdapter.trx.sign(prepared.transaction)
   return engine.submitSigned({
     preparedTransaction: prepared.transaction,
     signedTransaction,
@@ -89,7 +89,7 @@ function fixture({ bandwidth = 600, stakedBandwidth = 0, balance = 10_000_000n, 
   })
   const testEngine = Object.freeze({
     ...engine,
-    execute: input => signAndSubmitLocally(engine, fakeTronWeb, input),
+    execute: input => simulateRenderSignerAndSubmit(engine, fakeTronWeb, input),
   })
   return {
     engine: testEngine, transaction,
@@ -98,15 +98,16 @@ function fixture({ bandwidth = 600, stakedBandwidth = 0, balance = 10_000_000n, 
   }
 }
 
-test('Sponsor engine uses the local vault only and ignores server private-key configuration', () => {
+test('Sponsor transaction engine never receives private keys and requires a separate Render-managed signer', () => {
   const engine = createSponsorTransactionEngine({
     env: configuredEnv({ SPONSOR_MAINNET_PRIVATE_KEY: '1'.repeat(64) }),
   })
   const state = engine.readiness()
-  assert.equal(state.signerMode, 'client-local-vault')
+  assert.equal(state.signerMode, 'render-server-managed')
   assert.equal(state.signerConfigured, false)
-  assert.equal(state.serverSignerConfigured, false)
-  assert.equal(state.clientSigningAvailable, true)
+  assert.equal(state.serverSignerRequired, true)
+  assert.equal(state.clientSigningAvailable, false)
+  assert.equal(state.serverExecutionAvailable, true)
   assert.equal(typeof engine.execute, 'undefined')
 })
 
@@ -121,7 +122,7 @@ test('Sponsor engine requires explicit, distinct Owner and Sponsor Mainnet addre
   assert.equal(sameWallet.readiness().clientSigningAvailable, false)
 })
 
-test('client-local preparation returns an unsigned exact transaction without signing or broadcasting', async () => {
+test('Render-managed preparation returns an unsigned exact transaction without signing or broadcasting', async () => {
   const f = fixture()
   const result = await f.engine.prepare({ operation: 'stake', resource: 'ENERGY', amountSun: '1000000', ownerAddress: OWNER })
   assert.equal(result.success, true)
@@ -132,7 +133,7 @@ test('client-local preparation returns an unsigned exact transaction without sig
   assert.deepEqual(f.counts(), { signedCount: 0, broadcastCount: 0 })
 })
 
-test('client-local submit verifies Sponsor permission and persists the exact signed payload before broadcasting', async () => {
+test('Render-signed submit verifies Sponsor permission and persists the exact signed payload before broadcasting', async () => {
   const rawDataHex = '0a02c25122085c685c92bf035e7240988c89d0f72d'
   const txid = createHash('sha256').update(Buffer.from(rawDataHex, 'hex')).digest('hex')
   const transaction = {
@@ -307,7 +308,7 @@ test('Sponsor TRX top-up signs only a bounded transfer to the configured Owner a
     tronWebFactory: () => fakeTronWeb,
     fetchImpl,
   })
-  const result = await signAndSubmitLocally(engine, fakeTronWeb, {
+  const result = await simulateRenderSignerAndSubmit(engine, fakeTronWeb, {
     operation: 'topup', resource: 'TRX', amountSun: '1000000', ownerAddress: OWNER,
     onSigned: async txid => { assert.equal(txid, TXID); persisted = true },
   })
@@ -384,7 +385,7 @@ function lifecycleFixture({ operation, amountSun, resource = 'ENERGY', transacti
   return {
     engine,
     counts: () => ({ signed, broadcast }),
-    execute: () => signAndSubmitLocally(engine, fakeTronWeb, {
+    execute: () => simulateRenderSignerAndSubmit(engine, fakeTronWeb, {
       operation, resource: operation === 'withdraw' ? 'TRX' : resource, amountSun, ownerAddress: OWNER,
       onSigned: async txid => { assert.equal(txid, TXID); persisted = true },
     }),

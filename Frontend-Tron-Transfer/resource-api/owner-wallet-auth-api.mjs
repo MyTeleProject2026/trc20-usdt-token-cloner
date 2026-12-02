@@ -11,8 +11,8 @@ import {
 
 const { Pool } = pg
 const SESSION_MS = 8 * 60 * 60 * 1000
-const COOKIE = 'tron_owner_session'
-const CSRF_COOKIE = 'tron_owner_csrf'
+const COOKIE = 'tron_app_session'
+const CSRF_COOKIE = 'tron_app_csrf'
 
 function digest(value) { return createHash('sha256').update(value).digest('hex') }
 function safeEqual(a, b) {
@@ -38,21 +38,22 @@ async function body(req) {
     return parsed
   } catch { throw Object.assign(new Error('invalid-json'), { status: 400 }) }
 }
-function setSessionCookies(res, token, csrf, sponsorToken = '', sponsorCsrf = '') {
-  const cookies = [
+function setSessionCookies(res, token, csrf) {
+  res.setHeader('set-cookie', [
     COOKIE + '=' + encodeURIComponent(token) + '; Path=/; HttpOnly; Secure; SameSite=None; Max-Age=28800',
     CSRF_COOKIE + '=' + encodeURIComponent(csrf) + '; Path=/; Secure; SameSite=None; Max-Age=28800',
-  ]
-  if (sponsorCsrf) cookies.push(
-    'tron_sponsor_session=' + encodeURIComponent(sponsorToken) + '; Path=/; HttpOnly; Secure; SameSite=None; Max-Age=28800',
-    'tron_sponsor_csrf=' + encodeURIComponent(sponsorCsrf) + '; Path=/; Secure; SameSite=None; Max-Age=28800',
-  )
-  res.setHeader('set-cookie', cookies)
+    'tron_owner_session=; Path=/; HttpOnly; Secure; SameSite=None; Max-Age=0',
+    'tron_owner_csrf=; Path=/; Secure; SameSite=None; Max-Age=0',
+    'tron_sponsor_session=; Path=/; HttpOnly; Secure; SameSite=None; Max-Age=0',
+    'tron_sponsor_csrf=; Path=/; Secure; SameSite=None; Max-Age=0',
+  ])
 }
 function clearSessionCookies(res) {
   res.setHeader('set-cookie', [
     COOKIE + '=; Path=/; HttpOnly; Secure; SameSite=None; Max-Age=0',
     CSRF_COOKIE + '=; Path=/; Secure; SameSite=None; Max-Age=0',
+    'tron_owner_session=; Path=/; HttpOnly; Secure; SameSite=None; Max-Age=0',
+    'tron_owner_csrf=; Path=/; Secure; SameSite=None; Max-Age=0',
     'tron_sponsor_session=; Path=/; HttpOnly; Secure; SameSite=None; Max-Age=0',
     'tron_sponsor_csrf=; Path=/; Secure; SameSite=None; Max-Age=0',
   ])
@@ -96,36 +97,25 @@ export function createOwnerWalletAuthApi({ env = process.env, database, send, al
   async function audit(db, type, outcome, metadata = {}) {
     await db.query('INSERT INTO public.tron_transfer_wallet_auth_audit (wallet_role,event_type,outcome,metadata) VALUES ($1,$2,$3,$4::jsonb)', ['owner', type, outcome, JSON.stringify(metadata)])
   }
-  async function issueSession(db, res, passwordVerifier = null) {
+  async function issueSession(db, res) {
     const secret = createWalletSessionSecrets()
-    const sponsorSecret = createWalletSessionSecrets()
     const sessionGroupId = randomUUID()
     const client = typeof db.connect === 'function' ? await db.connect() : db
     const ownsClient = client !== db
     let sponsorAuthorized = false
-    let sponsorAddress = ''
     try {
       await client.query('BEGIN')
-      await client.query('INSERT INTO public.tron_transfer_wallet_sessions (wallet_role,token_hash,csrf_hash,session_group_id,expires_at) VALUES ($1,$2,$3,$4,now()+interval \'8 hours\')', ['owner', secret.tokenHash, secret.csrfHash, sessionGroupId])
+      await client.query(
+        "INSERT INTO public.tron_transfer_wallet_sessions (wallet_role,token_hash,csrf_hash,session_group_id,expires_at) VALUES ('owner',$1,$2,$3,now()+interval '8 hours')",
+        [secret.tokenHash, secret.csrfHash, sessionGroupId],
+      )
       const report = identity()
-      if (report?.identitiesDistinct && report?.sponsor?.ready
-        && report?.owner?.ready && report.sponsor.address !== report.owner.address) {
-        const sponsorResult = await client.query("SELECT wallet_address FROM public.tron_transfer_wallet_accounts WHERE wallet_role='sponsor' AND enabled=true")
-        sponsorAddress = String(sponsorResult.rows?.[0]?.wallet_address || '')
-        sponsorAuthorized = Boolean(sponsorAddress && sponsorAddress === report.sponsor.address)
-      }
-      if (sponsorAuthorized) {
-        const sponsorPasswordHash = passwordVerifier?.password_hash || passwordVerifier?.passwordHash
-        const sponsorPasswordSalt = passwordVerifier?.password_salt || passwordVerifier?.passwordSalt
-        const sponsorPasswordAlgorithm = passwordVerifier?.password_algorithm || passwordVerifier?.passwordAlgorithm || 'scrypt'
-        const sponsorPasswordParams = passwordVerifier?.password_params || passwordVerifier?.passwordParams || {}
-        if (sponsorPasswordHash && sponsorPasswordSalt) {
-          await client.query("UPDATE public.tron_transfer_wallet_accounts SET password_hash=$1,password_salt=$2,password_algorithm=$3,password_params=$4::jsonb,failed_attempts=0,locked_until=NULL,password_changed_at=now(),updated_at=now() WHERE wallet_role='sponsor' AND enabled=true", [
-            sponsorPasswordHash, sponsorPasswordSalt, sponsorPasswordAlgorithm,
-            JSON.stringify(sponsorPasswordParams),
-          ])
-        }
-        await client.query('INSERT INTO public.tron_transfer_wallet_sessions (wallet_role,token_hash,csrf_hash,session_group_id,expires_at) VALUES ($1,$2,$3,$4,now()+interval \'8 hours\')', ['sponsor', sponsorSecret.tokenHash, sponsorSecret.csrfHash, sessionGroupId])
+      if (report?.identitiesDistinct && report?.sponsor?.ready && report?.owner?.ready
+        && report.sponsor.address !== report.owner.address) {
+        const sponsorResult = await client.query(
+          "SELECT wallet_address FROM public.tron_transfer_wallet_accounts WHERE wallet_role='sponsor' AND enabled=true",
+        )
+        sponsorAuthorized = String(sponsorResult.rows?.[0]?.wallet_address || '') === report.sponsor.address
       }
       await client.query('COMMIT')
     } catch (error) {
@@ -134,8 +124,8 @@ export function createOwnerWalletAuthApi({ env = process.env, database, send, al
     } finally {
       if (ownsClient) client.release()
     }
-    setSessionCookies(res, secret.sessionToken, secret.csrfToken, sponsorAuthorized ? sponsorSecret.sessionToken : '', sponsorAuthorized ? sponsorSecret.csrfToken : '')
-    return { csrfToken: secret.csrfToken, sponsorAuthorized, expiresInSeconds: SESSION_MS / 1000 }
+    setSessionCookies(res, secret.sessionToken, secret.csrfToken)
+    return { csrfToken: secret.csrfToken, sponsorAuthorized, applicationSession: true, expiresInSeconds: SESSION_MS / 1000 }
   }
   async function authenticate(req, db, requireCsrf = false) {
     const token = cookieValue(req, COOKIE)
@@ -160,15 +150,15 @@ export function createOwnerWalletAuthApi({ env = process.env, database, send, al
   return {
     // Persist only the public identity and session metadata for a successful
     // sign-only check. Never store the message, signature, nonce, or key material.
-    async recordSignerAcceptance({ address, sessionId, verifiedAt, source = 'local-wallet-signature', verificationType = 'local-wallet-sign-message', signatureRecoveryVerified = false, signingTestDigest = '' }) {
+    async recordSignerAcceptance({ address, sessionId, verifiedAt, source = 'render-server-synthetic-digest', verificationType = 'render-server-signing-capability', signatureRecoveryVerified = false, signingTestDigest = '' }) {
       const db = getPool()
       if (!db || !address || sessionId == null) return false
       await audit(db, 'signer_acceptance_verified', 'success', {
         address: String(address),
         sessionId: String(sessionId),
         verifiedAt: String(verifiedAt || new Date().toISOString()),
-        source: String(source || 'local-wallet-signature').slice(0, 64),
-        verificationType: String(verificationType || 'local-wallet-sign-message').slice(0, 80),
+        source: String(source || 'render-server-synthetic-digest').slice(0, 64),
+        verificationType: String(verificationType || 'render-server-signing-capability').slice(0, 80),
         signatureRecoveryVerified: signatureRecoveryVerified === true,
         signingTestDigest: /^[0-9a-f]{64}$/i.test(String(signingTestDigest || '')) ? String(signingTestDigest).toLowerCase() : null,
       })
@@ -230,7 +220,7 @@ export function createOwnerWalletAuthApi({ env = process.env, database, send, al
             await client.query('COMMIT')
           } catch (error) { await client.query('ROLLBACK'); throw error } finally { client.release() }
           await audit(db, 'enrollment_succeeded', 'success')
-          const session = await issueSession(db, res, verifier)
+          const session = await issueSession(db, res)
           send(res, 201, { success: true, enrolled: true, role: 'owner', address: report.owner.address, session }, origin); return true
         }
         if (url.pathname === '/api/wallet-auth/owner/login' && req.method === 'POST') {
@@ -262,7 +252,7 @@ export function createOwnerWalletAuthApi({ env = process.env, database, send, al
           }
           await db.query("UPDATE public.tron_transfer_wallet_accounts SET failed_attempts=0,locked_until=NULL,last_authenticated_at=now(),updated_at=now() WHERE wallet_role='owner'")
           await db.query("UPDATE public.tron_transfer_wallet_sessions SET revoked_at=now() WHERE wallet_role IN ('owner','sponsor') AND revoked_at IS NULL")
-          const session = await issueSession(db, res, account)
+          const session = await issueSession(db, res)
           await audit(db, 'login_succeeded', 'success')
           send(res, 200, { success: true, role: 'owner', address: account.wallet_address, session }, origin); return true
         }
@@ -275,7 +265,7 @@ export function createOwnerWalletAuthApi({ env = process.env, database, send, al
           const csrfMatches = existingCsrf && safeEqual(digest(existingCsrf), session.csrfHash)
           const csrfToken = csrfMatches ? existingCsrf : randomBytes(32).toString('base64url')
           if (!csrfMatches) await db.query('UPDATE public.tron_transfer_wallet_sessions SET csrf_hash=$2 WHERE session_id=$1', [session.sessionId, digest(csrfToken)])
-          res.setHeader('set-cookie', 'tron_owner_csrf=' + encodeURIComponent(csrfToken) + '; Path=/; Secure; SameSite=None; Max-Age=28800')
+          res.setHeader('set-cookie', CSRF_COOKIE + '=' + encodeURIComponent(csrfToken) + '; Path=/; Secure; SameSite=None; Max-Age=28800')
           send(res, 200, { success: true, role: 'owner', address: session.address, csrfToken }, origin); return true
         }
         if (url.pathname === '/api/wallet-auth/owner/sessions' && req.method === 'GET') {
@@ -389,7 +379,6 @@ export function createOwnerWalletAuthApi({ env = process.env, database, send, al
               RETURNING wallet_address
             `, [verifier.passwordHash, verifier.passwordSalt, JSON.stringify(verifier.passwordParams)])
             if (!accountUpdate.rowCount) throw Object.assign(new Error('OWNER_ACCOUNT_NOT_AVAILABLE'), { status: 503 })
-            await client.query("UPDATE public.tron_transfer_wallet_accounts SET password_hash=$1,password_salt=$2,password_algorithm='scrypt',password_params=$3::jsonb,failed_attempts=0,locked_until=NULL,password_changed_at=now(),updated_at=now() WHERE wallet_role='sponsor' AND enabled=true", [verifier.passwordHash, verifier.passwordSalt, JSON.stringify(verifier.passwordParams)])
             await client.query("UPDATE public.tron_transfer_wallet_sessions SET revoked_at=now() WHERE wallet_role IN ('owner','sponsor') AND revoked_at IS NULL")
             await audit(client, 'password_changed', 'success', { source: 'one-time-recovery-token' })
             await client.query('COMMIT')

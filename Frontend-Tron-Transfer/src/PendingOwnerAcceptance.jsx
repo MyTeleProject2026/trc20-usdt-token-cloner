@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { CheckCircle2, KeyRound, RefreshCw, ShieldCheck, Wallet } from 'lucide-react'
 import { createPendingOwnerAcceptanceClient } from './pending-owner-acceptance-client.mjs'
-import { createOwnerTronWeb, deriveOwnerAccount } from './owner-wallet-vault.mjs'
+import { createPendingOwnerTronWeb, derivePendingOwnerAccount } from './pending-owner-ephemeral-signer.mjs'
 import './pending-owner-acceptance.css'
 
 const CONFIRM_PHRASE='CONFIRM TRӾ OWNERSHIP ACCEPTANCE'
@@ -25,10 +25,10 @@ export default function PendingOwnerAcceptance() {
     setBusy(true);setError('');setNotice('')
     try{
       const current=await refreshState()
-      const account=await deriveOwnerAccount({mode:'private-key',value:pendingKeyInput.current?.value||''})
+      const account=await derivePendingOwnerAccount({mode:'private-key',value:pendingKeyInput.current?.value||''})
       if(account.address!==current.pendingOwner)throw new Error('The imported wallet does not match the exact on-chain Pending Owner address.')
       if(account.address===current.owner)throw new Error('The proposed Pending Owner must be different from the current Owner.')
-      const signer=createOwnerTronWeb(account.privateKey)
+      const signer=createPendingOwnerTronWeb(account.privateKey)
       const challenge=await client.challenge(account.address)
       const signature=await signer.trx.signMessageV2(challenge.message)
       await client.verify(account.address,challenge.nonce,signature)
@@ -45,9 +45,9 @@ export default function PendingOwnerAcceptance() {
     try{
       if(!session?.address)throw new Error('Verify the pending-owner session before unlocking its local signer.')
       const current=await refreshState()
-      const account=await deriveOwnerAccount({mode:'private-key',value:pendingKeyInput.current?.value||''})
+      const account=await derivePendingOwnerAccount({mode:'private-key',value:pendingKeyInput.current?.value||''})
       if(account.address!==session.address||account.address!==current.pendingOwner)throw new Error('The imported wallet does not match both the authenticated session and current on-chain Pending Owner.')
-      pendingSigner.current=createOwnerTronWeb(account.privateKey)
+      pendingSigner.current=createPendingOwnerTronWeb(account.privateKey)
       setSignerUnlocked(true)
       if(pendingKeyInput.current)pendingKeyInput.current.value=''
       setNotice('The pending-owner local signer is unlocked in browser memory only.')

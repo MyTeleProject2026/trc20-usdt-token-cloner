@@ -36,6 +36,23 @@ test('enrollment token is sent only in the role-specific header, never the body 
   assert.equal(call.url.includes('one-time-enrollment-secret'), false)
 })
 
+test('Sponsor enrollment uses the shared application CSRF cookie without an enrollment token', async () => {
+  let call
+  const api = createManagedWalletAuthClient({
+    role: 'sponsor', apiBaseUrl: 'https://api.test',
+    cookieReader: () => 'tron_app_csrf=application-csrf',
+    fetchImpl: async (url, options) => {
+      call = { url, options }
+      return response(201, { success: true, role: 'sponsor' })
+    },
+  })
+  await api.enrollWithApplicationSession()
+  assert.equal(call.url, 'https://api.test/api/wallet-auth/sponsor/enroll')
+  assert.equal(call.options.headers['x-csrf-token'], 'application-csrf')
+  assert.equal(call.options.headers['x-sponsor-enrollment-token'], undefined)
+  assert.deepEqual(JSON.parse(call.options.body), {})
+})
+
 test('Owner login normalizes and submits the configured email identifier with the password', async () => {
   let call
   const api = createManagedWalletAuthClient({ role: 'owner', apiBaseUrl: 'https://api.test', fetchImpl: async (url, options) => {
@@ -47,38 +64,37 @@ test('Owner login normalizes and submits the configured email identifier with th
   assert.deepEqual(JSON.parse(call.options.body), { password: '12345678', email: OWNER_ADMIN_LOGIN_EMAIL })
 })
 
-test('logout sends CSRF proof and clears the in-memory token', async () => {
+test('application logout sends the shared CSRF proof and clears the in-memory token', async () => {
   const calls = []
-  const api = createManagedWalletAuthClient({ role: 'sponsor', apiBaseUrl: 'https://api.test', fetchImpl: async (url, options) => {
-    calls.push(options)
-    if (url.endsWith('/login')) return response(200, { success: true, role: 'sponsor', session: { csrfToken: 'csrf-session' } })
+  const api = createManagedWalletAuthClient({ role: 'owner', apiBaseUrl: 'https://api.test', fetchImpl: async (url, options) => {
+    calls.push({ url, options })
+    if (url.endsWith('/login')) return response(200, { success: true, role: 'owner', session: { csrfToken: 'application-csrf' } })
     return response(200, { success: true, loggedOut: true })
   } })
-  await api.login('a sufficiently long password')
+  await api.login('a sufficiently long application password')
   await api.logout()
-  assert.equal(calls[1].headers['x-csrf-token'], 'csrf-session')
+  assert.equal(calls[1].options.headers['x-csrf-token'], 'application-csrf')
+  assert.ok(calls[1].url.endsWith('/api/wallet-auth/owner/logout'))
 })
 
-test('authenticated Resource API requests carry the role cookie, CSRF proof, and reject auth namespace escape', async () => {
+test('Sponsor Resource API requests reuse the application session and CSRF proof without a Sponsor login', async () => {
   const calls = []
   const api = createManagedWalletAuthClient({
     role: 'sponsor',
     apiBaseUrl: 'https://api.test',
     fetchImpl: async (url, options) => {
       calls.push({ url, options })
-      if (url.endsWith('/login')) return response(200, { success: true, role: 'sponsor', session: { csrfToken: 'sponsor-csrf' } })
+      if (url.endsWith('/session')) return response(200, { success: true, role: 'sponsor', csrfToken: 'application-csrf' })
       return response(200, { success: true })
     },
   })
-  await api.login('a sufficiently long password')
+  await api.session()
   await api.apiRequest('/api/sponsor/intent', {
     method: 'POST', csrf: true, body: { operation: 'delegate' },
-    headers: { 'x-sponsor-admin-token': 'admin-token-test-value' },
   })
   assert.equal(calls[1].url, 'https://api.test/api/sponsor/intent')
   assert.equal(calls[1].options.credentials, 'include')
-  assert.equal(calls[1].options.headers['x-csrf-token'], 'sponsor-csrf')
-  assert.equal(calls[1].options.headers['x-sponsor-admin-token'], 'admin-token-test-value')
+  assert.equal(calls[1].options.headers['x-csrf-token'], 'application-csrf')
   await assert.rejects(api.apiRequest('/api/wallet-auth/owner/session'), /MANAGED_WALLET_API_PATH_INVALID/)
 })
 
@@ -110,23 +126,20 @@ test('session refresh restores a CSRF proof after a page reload before logout', 
 })
 
 
-test('role-scoped sign-only challenge methods use the wallet-auth namespace and CSRF proof', async () => {
+test('Render signer identity verification uses the shared application CSRF cookie without browser signatures', async () => {
   const calls = []
   const api = createManagedWalletAuthClient({
     role: 'owner',
     apiBaseUrl: 'https://api.test',
-    cookieReader: () => 'tron_owner_csrf=owner-csrf-cookie',
+    cookieReader: () => 'tron_app_csrf=application-csrf-cookie',
     fetchImpl: async (url, options) => {
       calls.push({ url, options })
-      return response(200, { success: true, role: 'owner', challengeId: 'challenge-1', verified: true })
+      return response(200, { success: true, role: 'owner', verified: true, transactionCreated: false, broadcast: false })
     },
   })
-  await api.signingChallenge()
-  await api.verifySigningChallenge('challenge-1', 'ab'.repeat(65))
-  assert.equal(calls[0].url, 'https://api.test/api/wallet-auth/owner/signing-challenge')
+  await api.signerIdentity()
+  assert.equal(calls[0].url, 'https://api.test/api/wallet-auth/owner/signer-identity')
   assert.equal(calls[0].options.method, 'GET')
-  assert.equal(calls[1].url, 'https://api.test/api/wallet-auth/owner/signing-challenge/verify')
-  assert.equal(calls[1].options.method, 'POST')
-  assert.equal(calls[1].options.headers['x-csrf-token'], 'owner-csrf-cookie')
-  assert.deepEqual(JSON.parse(calls[1].options.body), { challengeId: 'challenge-1', signature: 'ab'.repeat(65) })
+  assert.equal(calls[0].options.headers['x-csrf-token'], 'application-csrf-cookie')
+  assert.equal(calls[0].options.body, undefined)
 })

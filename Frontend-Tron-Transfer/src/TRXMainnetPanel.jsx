@@ -9,7 +9,6 @@ import { calculatePortfolioValue, fetchTRXReferencePrice } from './trax-pricing.
 import TRAXOwnershipControls from './TRAXOwnershipControls.jsx'
 import TRAXCreditHistory from './TRAXCreditHistory.jsx'
 import WalletDepositPanel from './WalletDepositPanel.jsx'
-import { runLocalSignerAcceptance } from './lib/local-signer-acceptance.mjs'
 import './trax-mainnet.css'
 
 const DEFAULT_RECIPIENT = ''
@@ -74,8 +73,6 @@ export default function TRXMainnetPanel({ wallet, onConnect, activePage = 'home'
   const [deploymentResourcePreflight, setDeploymentResourcePreflight] = useState(null)
   const autoReadinessCheckKeyRef = useRef('')
   const [deploymentOperation, setDeploymentOperation] = useState(null)
-  const [deploymentConfirmationPhrase, setDeploymentConfirmationPhrase] = useState('')
-  const [broadcastConfirmationPhrase, setBroadcastConfirmationPhrase] = useState('')
   const [deploymentExecutionEnabled, setDeploymentExecutionEnabled] = useState(false)
   const [recentOperations, setRecentOperations] = useState([])
   const [sponsorAudit, setSponsorAudit] = useState(null)
@@ -116,11 +113,10 @@ export default function TRXMainnetPanel({ wallet, onConnect, activePage = 'home'
   const readOnlyTronWeb = useMemo(() => new TronWeb({ fullHost: RESOURCE_API_BASE + '/api/tron/mainnet/rpc' }), [])
   const panelWallet = useMemo(() => wallet?.managedSession ? { ...wallet, readOnlyTronWeb } : wallet, [wallet, readOnlyTronWeb])
   const walletReady = Boolean(wallet?.managedSession
-    && wallet?.signerType === 'encrypted-local-owner-vault'
+    && wallet?.signerType === 'render-server-managed'
     && connectedAddress
-    && wallet?.tronWeb?.isAddress?.(connectedAddress)
-    && typeof wallet?.tronWeb?.trx?.sign === 'function'
-    && addressesEqual(wallet.tronWeb, wallet.tronWeb.defaultAddress?.base58, connectedAddress))
+    && readOnlyTronWeb.isAddress(connectedAddress)
+    && typeof wallet?.authClient?.apiRequest === 'function')
   const refreshOwnerDeposits = useCallback(async () => {
     if (!walletReady || !connectedAddress) return
     setOwnerDepositLoading(true)
@@ -143,7 +139,6 @@ export default function TRXMainnetPanel({ wallet, onConnect, activePage = 'home'
     if (walletReady) return
     setPendingOperation(null)
     setOwnerSignerAcceptance(null)
-    setConfirmationPhrase('')
     setUsdtWithdrawalBalance(null)
     setUsdtWithdrawalTrxBalanceSun(null)
     setUsdtWithdrawalReservedBalance('0')
@@ -156,19 +151,8 @@ export default function TRXMainnetPanel({ wallet, onConnect, activePage = 'home'
     setDeploymentReadiness(null)
     autoReadinessCheckKeyRef.current = ''
     setDeploymentOperation(null)
-    setDeploymentConfirmationPhrase('')
     setDeploymentExecutionEnabled(false)
   }, [walletReady])
-  const getOwnerSigner = async () => {
-    const signer = wallet?.tronWeb
-    if (!signer || !connectedAddress || !signer.isAddress?.(connectedAddress)
-      || !addressesEqual(signer, signer.defaultAddress?.base58, connectedAddress)
-      || typeof signer.trx?.sign !== 'function') {
-      throw new Error('Unlock the configured encrypted local Owner Wallet before signing.')
-    }
-    return signer
-  }
-
   const feeCapSun = useMemo(() => {
     try {
       const units = BigInt(parseTokenUnits(feeCap))
@@ -210,22 +194,19 @@ export default function TRXMainnetPanel({ wallet, onConnect, activePage = 'home'
     } finally { setBusy(false); setStep('') }
   }, [])
 
-  const verifyOwnerLocalSigner = () => run('Running local Owner sign-only acceptance', async () => {
+  const verifyManagedOwnerSigner = () => run('Verifying the backend-managed Owner signer', async () => {
     setOwnerSignerAcceptance(null)
-    const signer = await getOwnerSigner()
-    const result = await runLocalSignerAcceptance({
-      authClient: wallet?.authClient,
-      tronWeb: signer,
-      address: connectedAddress,
-      role: 'owner',
-    })
+    const result = await wallet.authClient.signerIdentity()
+    if (!result?.verified || result.address !== connectedAddress || result.broadcast !== false || result.transactionCreated !== false) {
+      throw new Error(result?.error || 'OWNER_RENDER_SIGNER_IDENTITY_VERIFICATION_FAILED')
+    }
     setOwnerSignerAcceptance(result)
-    setNotice('Owner local signer acceptance passed for ' + shorten(connectedAddress) + '. The one-time message signature was verified by the Resource API; no transaction, fee or broadcast occurred.')
+    setNotice('The Render-managed Owner signer identity and signature recovery passed. No transaction was created, signed or broadcast.')
     return result
   })
 
   const getToken = useCallback(async () => {
-    if (!walletReady) throw new Error('Unlock the configured local Owner Wallet and authenticate the Owner session first.')
+    if (!walletReady) throw new Error('Authenticate the application session first.')
     const tronWeb = readOnlyTronWeb
     if (!tronWeb.isAddress(connectedAddress)) throw new Error('The authenticated Owner address is not a valid TRON Mainnet address.')
     if (!tronWeb.isAddress(tokenAddress)) throw new Error('Enter a valid deployed TRON Mainnet TRӾ contract address.')
@@ -311,59 +292,57 @@ export default function TRXMainnetPanel({ wallet, onConnect, activePage = 'home'
     })()
   }, [walletReady, activePage, connectedAddress, feeCapSun, tokenAddress, wallet?.authClient])
 
-  const deployToken = () => run('Preparing exact artifact-pinned TRӾ deployment transaction', async () => {
+  const deployToken = () => run('Preparing and executing artifact-pinned TRӾ Mainnet deployment', async () => {
     if (!walletReady || !deploymentReady || typeof wallet?.authClient?.apiRequest !== 'function') throw new Error('Run a successful, unexpired backend deployment readiness check first.')
-    const result = await wallet.authClient.apiRequest('/api/owner/deployment/prepare', { method: 'POST', csrf: true, body: { confirmationPhrase: 'PREPARE TRӾ MAINNET DEPLOYMENT', idempotencyKey: makeIdempotencyKey(), feeLimitSun: String(feeCapSun) } })
-    const deployment = result.deployment || {}
-    setDeploymentOperation({ operationId: result.operationId || deployment.operation_id, intentSha256: result.intentSha256 || deployment.intent_sha256, unsignedTransaction: result.unsignedTransaction || deployment.unsignedTransaction || null, state: deployment.state || 'prepared', transactionId: deployment.transaction_id || deployment.transactionId, contractAddress: deployment.contract_address || deployment.contractAddress || '', confirmationPhrase: result.confirmationPhrase || 'CONFIRM TRӾ MAINNET DEPLOYMENT', executionEnabled: deploymentExecutionEnabled })
-    setDeploymentConfirmationPhrase('')
-    setBroadcastConfirmationPhrase('')
-    setNotice('The exact unsigned CreateSmartContract transaction and artifact fingerprints are persisted. No signature or broadcast was requested yet; the separate confirmation will open local Owner vault for Owner approval.')
-    return result
-  })
-
-  const confirmDeployment = () => run('Signing the exact TRӾ deployment with the local Owner vault', async () => {
-    if (!deploymentOperation?.operationId || !deploymentOperation.intentSha256 || !deploymentOperation.unsignedTransaction) throw new Error('Prepare and review the exact unsigned deployment transaction first.')
-    if (!deploymentExecutionEnabled) throw new Error('Deployment execution remains locked until independent database backup/restore and production acceptance gates are verified.')
-    if (deploymentConfirmationPhrase !== deploymentOperation.confirmationPhrase) throw new Error('Type the exact deployment confirmation phrase shown below.')
-    const signer = await getOwnerSigner()
-    const signedTransaction = await signer.trx.sign(deploymentOperation.unsignedTransaction)
-    if (!Array.isArray(signedTransaction?.signature) || signedTransaction.signature.length !== 1
-      || String(signedTransaction.txID || '').toLowerCase() !== String(deploymentOperation.unsignedTransaction.txID || '').toLowerCase()
-      || String(signedTransaction.raw_data_hex || '').toLowerCase() !== String(deploymentOperation.unsignedTransaction.raw_data_hex || '').toLowerCase()) {
-      throw new Error('The local Owner vault did not return a signature for the exact prepared deployment. Nothing was submitted.')
+    const prepared = await wallet.authClient.apiRequest('/api/owner/deployment/prepare', {
+      method: 'POST', csrf: true,
+      body: {
+        autoExecute: true,
+        idempotencyKey: makeIdempotencyKey(),
+        feeLimitSun: String(feeCapSun),
+      },
+    })
+    const deployment = prepared.deployment || {}
+    const operationId = prepared.operationId || deployment.operation_id
+    const intentSha256 = prepared.intentSha256 || deployment.intent_sha256
+    const baseOperation = {
+      operationId, intentSha256,
+      unsignedTransaction: prepared.unsignedTransaction || deployment.unsignedTransaction || null,
+      state: deployment.state || 'prepared',
+      transactionId: deployment.transaction_id || deployment.transactionId,
+      contractAddress: deployment.contract_address || deployment.contractAddress || '',
+      executionEnabled: prepared.executionEnabled === true,
+      automaticExecutionEnabled: prepared.automaticExecutionEnabled === true,
     }
-    let result
-    try { result = await wallet.authClient.apiRequest('/api/owner/deployment/confirm', { method: 'POST', csrf: true, body: { operationId: deploymentOperation.operationId, intentSha256: deploymentOperation.intentSha256, confirmationPhrase: deploymentOperation.confirmationPhrase, signedTransaction } }) }
-    catch (requestError) { const recovered = await wallet.authClient.apiRequest('/api/owner/deployment/' + deploymentOperation.operationId).catch(() => null); if (recovered?.deployment) setDeploymentOperation(current => ({ ...current, ...recovered.deployment, unsignedTransaction: recovered.unsignedTransaction || current?.unsignedTransaction || null, executionEnabled: deploymentExecutionEnabled })); throw requestError }
-    setDeploymentOperation(current => ({ ...current, ...(result.deployment || {}), broadcastApproval: result.broadcastApproval || null, executionEnabled: deploymentExecutionEnabled }))
-    setDeploymentConfirmationPhrase('')
-    setBroadcastConfirmationPhrase(result.broadcastApproval?.confirmationPhrase || '')
-    setNotice(result.message || 'The local Owner signature was verified and durably saved. No Mainnet broadcast was attempted.')
-    return result
-  })
-
-  const broadcastApprovedDeployment = () => run('Submitting explicitly approved TRӾ Mainnet deployment', async () => {
-    const approval = deploymentOperation?.broadcastApproval
-    if (!deploymentOperation?.operationId || !deploymentOperation?.intentSha256 || !approval?.transactionId) throw new Error('A locally signed deployment awaiting explicit broadcast approval is required.')
-    if (!deploymentExecutionEnabled) throw new Error('Mainnet broadcast remains locked by the independent production safety gates.')
-    if (broadcastConfirmationPhrase !== approval.confirmationPhrase) throw new Error('Type the exact transaction-specific broadcast phrase shown below.')
-    const result = await wallet.authClient.apiRequest('/api/owner/deployment/broadcast', { method: 'POST', csrf: true, body: {
-      operationId: deploymentOperation.operationId, intentSha256: deploymentOperation.intentSha256,
-      transactionId: approval.transactionId, confirmationPhrase: broadcastConfirmationPhrase,
-    } })
-    setDeploymentOperation(current => ({ ...current, ...(result.deployment || {}), broadcastApproval: null, executionEnabled: deploymentExecutionEnabled }))
-    setBroadcastConfirmationPhrase('')
-    setNotice(result.message || 'The transaction-specific broadcast approval was processed. Reconcile the original transaction ID; never create a replacement deployment.')
-    return result
+    setDeploymentOperation(baseOperation)
+    if (!baseOperation.executionEnabled || !baseOperation.automaticExecutionEnabled) {
+      setNotice('Deployment is prepared but automatic managed execution is disabled by the production gates. No signature or Mainnet broadcast was attempted.')
+      return prepared
+    }
+    try {
+      const executed = await wallet.authClient.apiRequest('/api/owner/deployment/confirm', {
+        method: 'POST', csrf: true,
+        body: { operationId, intentSha256, autoExecute: true },
+      })
+      const finalDeployment = executed.deployment || {}
+      setDeploymentOperation(current => ({ ...current, ...finalDeployment, state: finalDeployment.state || 'broadcast' }))
+      setNotice(executed.message || 'The Render Owner signer signed and submitted the artifact-pinned deployment once. Solidified receipt verification is pending.')
+      return executed
+    } catch (executionError) {
+      const recovered = await wallet.authClient.apiRequest('/api/owner/deployment/' + operationId).catch(() => null)
+      if (recovered?.deployment) setDeploymentOperation(current => ({
+        ...current, ...recovered.deployment,
+        unsignedTransaction: recovered.unsignedTransaction || current?.unsignedTransaction || null,
+      }))
+      throw executionError
+    }
   })
 
   const refreshDeploymentStatus = () => run('Reconciling TRӾ deployment against solidified Mainnet', async () => {
     if (!deploymentOperation?.operationId) throw new Error('Prepare or recover a deployment operation first.')
     const result = await wallet.authClient.apiRequest('/api/owner/deployment/' + deploymentOperation.operationId)
     const deployment = result.deployment || {}
-    setDeploymentOperation(current => ({ ...current, ...deployment, unsignedTransaction: result.unsignedTransaction || current?.unsignedTransaction || null, broadcastApproval: result.broadcastApproval || null, executionEnabled: deploymentExecutionEnabled }))
-    setBroadcastConfirmationPhrase(result.broadcastApproval?.confirmationPhrase || '')
+    setDeploymentOperation(current => ({ ...current, ...deployment, unsignedTransaction: result.unsignedTransaction || current?.unsignedTransaction || null, executionEnabled: deploymentExecutionEnabled }))
     const deployedAddress = deployment.contractAddress || deployment.contract_address
     const transactionId = deployment.transactionId || deployment.transaction_id
     if (deployment.state === 'confirmed' && deployedAddress) { setTokenAddress(deployedAddress); setLastTx(transactionId || ''); setSnapshot(null); setNotice('TRӾ deployment is solidified. The backend verified the exact transaction, runtime bytecode, Owner and token metadata.') }
@@ -380,7 +359,6 @@ export default function TRXMainnetPanel({ wallet, onConnect, activePage = 'home'
   }
 
   const [pendingOperation, setPendingOperation] = useState(null)
-  const [confirmationPhrase, setConfirmationPhrase] = useState('')
 
   const makeIdempotencyKey = () => {
     const bytes = new Uint8Array(24)
@@ -390,8 +368,8 @@ export default function TRXMainnetPanel({ wallet, onConnect, activePage = 'home'
 
   const prepareOwnerOperation = useCallback(async ({ operationType, summary, ...intent }) => {
     if (prepareInFlightRef.current) return prepareInFlightRef.current
-    const task = run('Preparing guarded TRON Mainnet Owner operation', async () => {
-      if (!walletReady || typeof wallet?.authClient?.apiRequest !== 'function') throw new Error('Authenticate the configured backend Owner session before preparing a write.')
+    const task = run('Preparing and executing guarded TRON Mainnet Owner operation', async () => {
+      if (!walletReady || typeof wallet?.authClient?.apiRequest !== 'function') throw new Error('Authenticate the application session before preparing a write.')
       const operationContractAddress = operationType === 'trx-transfer' ? 'TRX' : operationType === 'usdt-transfer' ? OFFICIAL_USDT_MAINNET_CONTRACT : tokenAddress.trim()
       if (!['trx-transfer', 'usdt-transfer'].includes(operationType) && !operationContractAddress) throw new Error('Enter the existing verified TRӾ Mainnet contract address.')
       if (!feeCapSun) throw new Error('Enter a valid transaction fee limit.')
@@ -400,10 +378,7 @@ export default function TRXMainnetPanel({ wallet, onConnect, activePage = 'home'
       try {
         result = await wallet.authClient.apiRequest('/api/owner/operations/prepare', {
           method: 'POST', csrf: true,
-          body: {
-            operationType, contractAddress: operationContractAddress,
-            feeLimitSun: String(feeCapSun), idempotencyKey, ...intent,
-          },
+          body: { operationType, contractAddress: operationContractAddress, feeLimitSun: String(feeCapSun), idempotencyKey, ...intent },
         })
         preparationKeyRef.current = ''
       } catch (requestError) {
@@ -411,98 +386,60 @@ export default function TRXMainnetPanel({ wallet, onConnect, activePage = 'home'
         throw requestError
       }
       if (!result.success || !result.operationId) throw new Error(result.error || 'OWNER_OPERATION_PREPARATION_FAILED')
+      let prepared = result
       if (result.replay) {
         const recovered = await wallet.authClient.apiRequest('/api/owner/operations/' + result.operationId)
-        setPendingOperation({ ...recovered.operation, ...result, ...recovered.operation, ownerAddress: connectedAddress, summary, executionEnabled: recovered.executionEnabled })
-        setNotice('An existing operation with this exact idempotency key was recovered. Review its stored intent and state; no new transaction was created.')
-        return recovered
+        prepared = { ...result, ...recovered.operation, ...recovered, operationId: result.operationId }
       }
-      setPendingOperation({ ...result, summary, state: result.state })
-      setConfirmationPhrase('')
+      if (prepared.state === 'awaiting-confirmation' && prepared.executionEnabled
+        && prepared.automaticExecutionEnabled && prepared.signingMode === 'render-server') {
+        try {
+          const executed = await wallet.authClient.apiRequest('/api/owner/operations/' + prepared.operationId + '/confirm', {
+            method: 'POST', csrf: true,
+            body: {
+              autoExecute: true,
+              intentSha256: prepared.intentSha256,
+              contractAddress: prepared.contractAddress || operationContractAddress,
+            },
+          })
+          setPendingOperation({
+            ...prepared, ...executed, operationId: prepared.operationId, summary,
+            state: executed.state || executed.operation?.state || 'broadcast-unknown',
+            executionEnabled: true, automaticExecutionEnabled: true,
+          })
+          setNotice(executed.message || 'The application session authorized the Render Owner signer to execute this exact operation. Receipt verification is pending.')
+          const journal = await wallet.authClient.apiRequest('/api/owner/operations?limit=20').catch(() => null)
+          if (journal?.success) setRecentOperations(journal.operations || [])
+          return executed
+        } catch (executionError) {
+          const latest = await wallet.authClient.apiRequest('/api/owner/operations/' + prepared.operationId).catch(() => null)
+          if (latest?.operation) {
+            setPendingOperation({
+              ...prepared, ...latest.operation, operationId: prepared.operationId, summary,
+              executionEnabled: latest.executionEnabled,
+              automaticExecutionEnabled: latest.automaticExecutionEnabled,
+            })
+          }
+          throw executionError
+        }
+      }
+      setPendingOperation({ ...prepared, summary, state: prepared.state, executionEnabled: prepared.executionEnabled, automaticExecutionEnabled: prepared.automaticExecutionEnabled })
+      setNotice(prepared.executionEnabled
+        ? 'Operation is prepared, but automatic managed execution is not enabled. No signature or broadcast was attempted.'
+        : 'Operation is prepared for review only. Mainnet execution gates remain disabled; no signature or broadcast was attempted.')
       const journal = await wallet.authClient.apiRequest('/api/owner/operations?limit=20').catch(() => null)
       if (journal?.success) setRecentOperations(journal.operations || [])
-      return result
+      return prepared
     })
     prepareInFlightRef.current = task
     try { return await task }
     finally { if (prepareInFlightRef.current === task) prepareInFlightRef.current = null }
   }, [run, wallet, walletReady, tokenAddress, feeCapSun])
 
-  const confirmOwnerOperation = () => run('Rechecking Mainnet state, signing and verifying the Owner operation', async () => {
-    if (!pendingOperation?.operationId) throw new Error('Prepare an Owner operation before confirming.')
-    if (!pendingOperation.executionEnabled) throw new Error('Backend Owner execution is still disabled by the independent production safety gates.')
-    if (confirmationPhrase !== pendingOperation.confirmationPhrase) throw new Error('Type the exact confirmation phrase shown below.')
-    let result
-    try {
-      if (!pendingOperation.unsignedTransaction) throw new Error('The prepared unsigned transaction is unavailable. Cancel and prepare the operation again.')
-      const latest = await wallet.authClient.apiRequest('/api/owner/operations/' + pendingOperation.operationId)
-      if (latest?.operation?.state !== 'awaiting-confirmation') throw new Error('The durable Owner operation is no longer awaiting confirmation. Refresh its status before proceeding.')
-      const signingMode = latest.signingMode || pendingOperation.signingMode || 'client-local'
-      if (signingMode === 'kms-unavailable') throw new Error('Server-side KMS signing is enabled but its separate Owner/Sponsor key configuration is not ready. No signature or broadcast was attempted.')
-      let signedTransaction
-      if (signingMode !== 'kms-server') {
-        const signer = await getOwnerSigner()
-        signedTransaction = await signer.trx.sign(pendingOperation.unsignedTransaction)
-        if (!Array.isArray(signedTransaction?.signature) || signedTransaction.signature.length !== 1
-          || String(signedTransaction.txID || '').toLowerCase() !== String(pendingOperation.unsignedTransaction.txID || '').toLowerCase()
-          || String(signedTransaction.raw_data_hex || '').toLowerCase() !== String(pendingOperation.unsignedTransaction.raw_data_hex || '').toLowerCase()) {
-          throw new Error('The local Owner vault did not return a signature for the exact prepared Owner operation. Nothing was submitted.')
-        }
-      }
-      setPendingOperation(current => current ? { ...current, signingMode } : current)
-      result = await wallet.authClient.apiRequest('/api/owner/operations/' + pendingOperation.operationId + '/confirm', {
-        method: 'POST', csrf: true,
-        body: {
-          confirmationPhrase,
-          intentSha256: pendingOperation.intentSha256,
-          contractAddress: pendingOperation.contractAddress,
-          ...(signedTransaction ? { signedTransaction } : {}),
-        },
-      })
-    } catch (requestError) {
-      const recovered = await wallet.authClient.apiRequest('/api/owner/operations/' + pendingOperation.operationId).catch(() => null)
-      if (recovered?.operation) {
-        setPendingOperation(current => current ? {
-          ...current, ...recovered.operation,
-          confirmationPhrase: recovered.operation.confirmationPhrase || current.confirmationPhrase,
-          executionEnabled: recovered.executionEnabled,
-        } : current)
-        if (recovered.operation.transactionId) {
-          setNotice('The server recorded transaction ' + recovered.operation.transactionId + ' in state ' + recovered.operation.state + '. Do not retry or rebroadcast it.')
-        }
-        if (pendingOperation.operationType === 'usdt-transfer' && ['confirmed', 'failed'].includes(recovered.operation.state)) {
-          await readUsdtWithdrawalSnapshot().catch(() => {})
-        }
-      }
-      throw requestError
-    }
-    setPendingOperation(current => current ? { ...current, state: result.state || current.state, transactionId: result.transactionId || current.transactionId, blockNumber: result.blockNumber || current.blockNumber } : current)
-    if (result.state === 'confirmed' && result.transactionId) {
-      setLastTx(result.transactionId)
-      setNotice('The Owner operation is confirmed in a solidified TRON Mainnet block. Refresh contract state to verify the updated token values.')
-      setPendingOperation(null)
-      setConfirmationPhrase('')
-      setSnapshot(null)
-      if (pendingOperation.operationType === 'usdt-transfer') await readUsdtWithdrawalSnapshot().catch(() => {})
-      else if (pendingOperation.operationType === 'trx-transfer') await readOwnerNativeTrxSnapshot().catch(() => {})
-      const journal = await wallet.authClient.apiRequest('/api/owner/operations?limit=20').catch(() => null)
-      if (journal?.success) setRecentOperations(journal.operations || [])
-      return result
-    }
-    if (result.transactionId) {
-      setNotice('The signed transaction is recorded as ' + String(result.state || 'pending') + '. Do not retry or create a replacement operation. Refresh this operation status to reconcile the solidified receipt.')
-      if (pendingOperation.operationType === 'usdt-transfer') await readUsdtWithdrawalSnapshot().catch(() => {})
-      else if (pendingOperation.operationType === 'trx-transfer') await readOwnerNativeTrxSnapshot().catch(() => {})
-      return result
-    }
-    throw new Error(result.error || 'OWNER_OPERATION_CONFIRMATION_FAILED')
-  })
-
   const cancelOwnerOperation = () => run('Cancelling unsubmitted Owner operation', async () => {
     if (!pendingOperation?.operationId) return
     await wallet.authClient.apiRequest('/api/owner/operations/' + pendingOperation.operationId + '/cancel', { method: 'POST', csrf: true, body: {} })
     setPendingOperation(null)
-    setConfirmationPhrase('')
     setNotice('The prepared Owner operation was cancelled. No transaction was signed or broadcast.')
     if (pendingOperation.operationType === 'usdt-transfer') await readUsdtWithdrawalSnapshot().catch(() => {})
       else if (pendingOperation.operationType === 'trx-transfer') await readOwnerNativeTrxSnapshot().catch(() => {})
@@ -516,7 +453,6 @@ export default function TRXMainnetPanel({ wallet, onConnect, activePage = 'home'
     const operation = result.operation
     setPendingOperation(current => current ? {
       ...current, ...operation, summary: current.summary || operation.operationType,
-      confirmationPhrase: operation.confirmationPhrase || current.confirmationPhrase,
       executionEnabled: result.executionEnabled,
     } : current)
     if (operation.operationType === 'usdt-transfer' && ['confirmed', 'failed'].includes(operation.state)) {
@@ -570,11 +506,9 @@ export default function TRXMainnetPanel({ wallet, onConnect, activePage = 'home'
     if (operation.state === 'awaiting-confirmation') {
       setPendingOperation({
         ...operation, ownerAddress: connectedAddress, summary: operation.operationType,
-        confirmationPhrase: operation.confirmationPhrase,
         executionEnabled: result.executionEnabled,
       })
-      setConfirmationPhrase('')
-      setNotice('Recovered the exact pending Owner intent from the durable ledger. Review all ABI arguments before confirming.')
+      setNotice('Recovered a pending Owner intent from the durable ledger. Automatic execution remains disabled until its configured gates pass.')
     } else if (operation.transactionId) {
       setNotice('Recovered transaction ' + operation.transactionId + ' · ' + operation.state + '. No automatic retry was attempted.')
       if (operation.state === 'confirmed') { setLastTx(operation.transactionId); setPendingOperation(null) }
@@ -649,7 +583,7 @@ export default function TRXMainnetPanel({ wallet, onConnect, activePage = 'home'
   }
 
   const readUsdtWithdrawalSnapshot = async () => {
-    if (!walletReady || typeof wallet?.authClient?.apiRequest !== 'function') throw new Error('Unlock the configured encrypted local Owner Wallet first.')
+    if (!walletReady || typeof wallet?.authClient?.apiRequest !== 'function') throw new Error('Authenticate the application session first.')
     const [balance, trxBalanceSun, journal] = await Promise.all([
       getMainnetUSDTBalance(readOnlyTronWeb, connectedAddress),
       getMainnetNativeBalance(readOnlyTronWeb, connectedAddress),
@@ -674,7 +608,7 @@ export default function TRXMainnetPanel({ wallet, onConnect, activePage = 'home'
   const refreshUsdtWithdrawalBalance = () => run('Reading official USDT balance and active withdrawal reservations', readUsdtWithdrawalSnapshot)
 
   const readOwnerNativeTrxSnapshot = async () => {
-    if (!walletReady || typeof wallet?.authClient?.apiRequest !== 'function') throw new Error('Unlock the configured encrypted local Owner Wallet first.')
+    if (!walletReady || typeof wallet?.authClient?.apiRequest !== 'function') throw new Error('Authenticate the application session first.')
     const [balance, journal] = await Promise.all([
       getMainnetNativeBalance(readOnlyTronWeb, connectedAddress),
       wallet.authClient.apiRequest('/api/owner/operations?limit=50'),
@@ -740,16 +674,16 @@ export default function TRXMainnetPanel({ wallet, onConnect, activePage = 'home'
   const pageMeta = {
     portfolio: ['Portfolio', 'Review Owner wallet assets, verified balances, deposits and the live TRӾ contract state.'],
     deposit: ['Deposits', 'Receive native TRX and official USDT on TRON Mainnet and review confirmed incoming transfers.'],
-    deploy: ['Deploy & verify', 'Check artifact integrity and Mainnet readiness, prepare deployment, review, authorize and reconcile the contract receipt.'],
+    deploy: ['Deploy & verify', 'Check artifact integrity and Mainnet readiness, then submit the deployment through the authenticated application session and reconcile its receipt.'],
     issuance: ['Owner issuance', 'Review token supply and minting authorization before issuing TRӾ to the Owner wallet.'],
     credits: ['External credits', 'Prepare and review a single-recipient TRӾ credit with its exact amount and Mainnet resource requirements.'],
     batch: ['Batch credits', 'Validate up to 50 recipient rows, review the complete batch and submit one guarded operation.'],
-    pause: ['Emergency pause', 'Inspect the current contract pause state and prepare an explicitly confirmed emergency control.'],
+    pause: ['Emergency pause', 'Inspect the current contract pause state and submit a guarded emergency control through the authenticated application session.'],
     minting: ['Minting authorization', 'Inspect and change the on-chain permission for new TRӾ issuance.'],
     transfers: ['TRӾ transfers', 'Transfer existing TRӾ balances without creating new token supply.'],
-    withdraw: ['Withdrawals', 'Choose one asset-specific withdrawal workflow. Each transfer has its own review, preflight, confirmation and receipt history.'],
-    'withdraw-trx': ['Native TRX withdrawal', 'Send native TRX from the Owner wallet after balance reservation, resource preflight and exact transaction review.'],
-    'withdraw-usdt': ['Official USDT withdrawal', 'Send official USDT TRC20 after token balance reservation, resource preflight and exact transaction review.'],
+    withdraw: ['Withdrawals', 'Choose an asset-specific withdrawal workflow. Each operation runs exact-intent review, live preflight, managed signing and receipt reconciliation.'],
+    'withdraw-trx': ['Native TRX withdrawal', 'Submit native TRX after balance reservation, resource preflight and exact transaction validation. The backend signs and broadcasts automatically when all gates pass.'],
+    'withdraw-usdt': ['Official USDT withdrawal', 'Submit official USDT TRC20 after token balance reservation, resource preflight and exact transaction validation. The backend signs and broadcasts automatically when all gates pass.'],
     ownership: ['Ownership transfer', 'Review the two-step on-chain ownership handoff and pending acceptance state.'],
     history: ['Operation history', 'Inspect durable Owner operations, transaction IDs and solidified receipt reconciliation.'],
     balance: ['External balance lookup', 'Read token balances for a TRON Mainnet address without initiating a transaction.'],
@@ -781,17 +715,17 @@ export default function TRXMainnetPanel({ wallet, onConnect, activePage = 'home'
     </div>}
     {!show('withdraw','withdraw-trx','withdraw-usdt') && ['deploy','portfolio','issuance','credits','batch','pause','minting','transfers','ownership'].includes(activePage) && <div className="trax-notice" role="note"><AlertTriangle size={18}/><div><b>OWNER-ISSUED TOKEN · NOT NATIVE TRX</b><p>TRӾ is a custom TRC-20 token without reserves, collateral, guaranteed redemption or a promised market price. Owner issuance can dilute holders. Native TRX and TRӾ are different assets.</p></div></div>}
 
-    {!walletReady ? <div className="trax-connect"><p>{wallet?.managedSession && connectedAddress ? 'Owner password session restored. Unlock the local Owner vault matching the authenticated Owner account (' + shorten(connectedAddress) + ') to review and approve Mainnet transactions.' : connectedAddress ? 'The local Owner vault must match the authenticated Owner session before Mainnet actions are enabled.' : 'Sign in to the configured backend Owner account to administer the contract.'}</p><button type="button" className="primary-button" onClick={onConnect}><Wallet size={16}/> {wallet?.managedSession ? 'Unlock matching local Owner vault' : 'Unlock Owner Wallet'}</button></div> : <div className="trax-wallet-row"><span>Connected owner / transaction fee payer</span><b>{shorten(connectedAddress)}</b><span className="trax-network"><CheckCircle2 size={14}/> TRON Mainnet</span><small>This wallet is the transaction owner. Network fees are never redirected to a different account.</small></div>}
+    {!walletReady ? <div className="trax-connect"><p>{wallet?.managedSession && connectedAddress ? 'Application session restored for the configured Owner identity (' + shorten(connectedAddress) + '). Backend-managed signing is enabled when production gates pass.' : connectedAddress ? 'The shared application session must be active for Owner Mainnet actions.' : 'Sign in to the configured backend Owner account to administer the contract.'}</p><button type="button" className="primary-button" onClick={onConnect}><Wallet size={16}/> {wallet?.managedSession ? 'Continue with application session' : 'Sign in to application'}</button></div> : <div className="trax-wallet-row"><span>Connected owner / transaction fee payer</span><b>{shorten(connectedAddress)}</b><span className="trax-network"><CheckCircle2 size={14}/> TRON Mainnet</span><small>This wallet is the transaction owner. Network fees are never redirected to a different account.</small></div>}
 
-    {walletReady && ['deploy','portfolio'].includes(activePage) && <div className="trax-signer-acceptance" role="region" aria-label="Owner local signer acceptance">
+    {walletReady && ['deploy','portfolio'].includes(activePage) && <div className="trax-signer-acceptance" role="region" aria-label="Owner Render signer acceptance">
       <div>
-        <span className="eyebrow">LOCAL SIGNER · SIGN-ONLY</span>
-        <b>Owner vault key-control check</b>
-        <p>Signs a one-time, session-bound Mainnet message locally and asks the API to verify the recovered Owner address. No transaction is created or broadcast.</p>
+        <span className="eyebrow">RENDER SIGNER · SIGN-ONLY</span>
+        <b>Owner backend signer identity check</b>
+        <p>The Resource API checks the configured Render signer identity and recovers a synthetic signature. No transaction is created or broadcast.</p>
         {ownerSignerAcceptance && <small className="trax-signer-acceptance-result" role="status">Verified {new Date(ownerSignerAcceptance.verifiedAt).toLocaleString()} · {shorten(ownerSignerAcceptance.address)}</small>}
         {ownerSignerAcceptance && <small className="trax-signer-acceptance-result" role="status">{ownerSignerAcceptance.auditRecorded ? 'Saved to the Owner security audit log.' : 'Signature verified, but durable audit logging is unavailable. Retry when the Resource API is healthy.'}</small>}
       </div>
-      <button type="button" className="outline-button" disabled={busy} onClick={() => void verifyOwnerLocalSigner()}>Run sign-only acceptance</button>
+      <button type="button" className="outline-button" disabled={busy} onClick={() => void verifyOwnerLocalSigner()}>Verify managed signer</button>
     </div>}
 
     {error && <div className="notice notice-error" role="alert"><AlertTriangle size={16}/><div>{error}{typeof onNavigate === 'function' && /resource|energy|bandwidth|zero.TRX|deployment readiness/i.test(error) && <p><button type="button" className="outline-button" onClick={() => onNavigate('sponsor-automation')}>Open Sponsor resource provisioning</button></p>}</div></div>}
@@ -806,7 +740,7 @@ export default function TRXMainnetPanel({ wallet, onConnect, activePage = 'home'
         <label>Transaction fee limit (TRX)<input type="number" min="0.000001" step="0.000001" value={feeCap} onChange={e => setFeeCap(e.target.value)}/></label>
         <p className="fine-print">Fee limit is a ceiling, not a prepaid fee. The Resource API checks the current Mainnet protocol limit and fresh Energy/Bandwidth estimates. Zero-TRX-burn protection blocks signing whenever the resource preflight detects TRX fallback.</p>
       {show('deploy') && <div className="trax-deploy-actions">
-        <div className="trax-step-card"><b>Deployment checklist</b><span>1. Confirm the connected owner address.</span><span>2. Run a live read-only resource, permission and Energy preflight.</span><span>3. The backend pins source, creation bytecode, runtime bytecode and manifest; preparation is unsigned and execution remains gated.</span><span>4. The local Owner vault signs the exact prepared transaction; the Resource API verifies the signer, persists before broadcast, and verifies the solidified receipt, runtime, Owner and metadata.</span></div>
+        <div className="trax-step-card"><b>Deployment checklist</b><span>1. Confirm the connected owner address.</span><span>2. Run a live read-only resource, permission and Energy preflight.</span><span>3. The backend pins source, creation bytecode, runtime bytecode and manifest; preparation is unsigned and execution remains gated.</span><span>4. The Render Owner signer signs the exact prepared transaction automatically; the Resource API verifies the signer, persists before its single broadcast attempt, and verifies the solidified receipt, runtime, Owner and metadata.</span></div>
         {deploymentReadiness && <>
           <div className={'trax-state-banner' + (deploymentReadiness.readyForPreparation ? ' success' : '')}>
             <b>{deploymentReadiness.readyForPreparation ? 'Artifact and deployment-ledger preflight passed' : 'Deployment readiness blocked'}</b>
@@ -833,12 +767,13 @@ export default function TRXMainnetPanel({ wallet, onConnect, activePage = 'home'
           <span>Read-only check · transaction persisted: No · signature requested: No · broadcast attempted: No</span>
           {deploymentResourcePreflight.checkedAt && <span>Checked at: {deploymentResourcePreflight.checkedAt}</span>}
         </div>}
-        <div className="button-row"><button type="button" className="secondary-button" disabled={!walletReady || busy || !feeCapSun} onClick={checkDeploymentReadiness}><ShieldCheck size={15}/> {deploymentReady ? 'Recheck deployment readiness' : 'Check deployment readiness'}</button><button type="button" className="secondary-button" disabled={!walletReady || busy || !feeCapSun || !deploymentReadiness?.readyForPreparation} onClick={refreshDeploymentResourcePreflight}><RefreshCw size={15}/> Refresh resource preflight</button><button type="button" className="primary-button" disabled={!walletReady || busy || !feeCapSun || !deploymentReady} onClick={deployToken}><Rocket size={15}/> Prepare deployment</button><button type="button" className="outline-button" disabled={!walletReady || busy || !tokenAddress} onClick={refresh}><RefreshCw size={15}/> Verify contract state</button>{Boolean(tokenAddress) && <button type="button" className="outline-button" disabled={busy} onClick={() => { if (window.confirm('Clear only this browser’s saved contract address? This does not delete the on-chain contract.')) clearSavedTokenAddress() }}>Clear saved address</button>}</div>
+        <div className="button-row"><button type="button" className="secondary-button" disabled={!walletReady || busy || !feeCapSun} onClick={checkDeploymentReadiness}><ShieldCheck size={15}/> {deploymentReady ? 'Recheck deployment readiness' : 'Check deployment readiness'}</button><button type="button" className="secondary-button" disabled={!walletReady || busy || !feeCapSun || !deploymentReadiness?.readyForPreparation} onClick={refreshDeploymentResourcePreflight}><RefreshCw size={15}/> Refresh resource preflight</button><button type="button" className="primary-button" disabled={!walletReady || busy || !feeCapSun || !deploymentReady || !deploymentReadiness?.automaticExecutionEnabled || !deploymentExecutionEnabled} onClick={deployToken}><Rocket size={15}/> Deploy TRӾ automatically</button><button type="button" className="outline-button" disabled={!walletReady || busy || !tokenAddress} onClick={refresh}><RefreshCw size={15}/> Verify contract state</button>{Boolean(tokenAddress) && <button type="button" className="outline-button" disabled={busy} onClick={() => { if (window.confirm('Clear only this browser’s saved contract address? This does not delete the on-chain contract.')) clearSavedTokenAddress() }}>Clear saved address</button>}</div>
         {deploymentOperation && <div className="trax-state-banner"><b>Deployment operation: {deploymentOperation.state}</b><span>Transaction ID: {deploymentOperation.transactionId || deploymentOperation.transaction_id || 'Not signed yet'} · Predicted contract: {deploymentOperation.predictedContractAddress || deploymentOperation.contractAddress || deploymentOperation.contract_address || 'Pending'}</span>
-          {deploymentOperation.state === 'prepared' && <><label>Type exact signing confirmation phrase: {deploymentOperation.confirmationPhrase}<input value={deploymentConfirmationPhrase} onChange={event => setDeploymentConfirmationPhrase(event.target.value)} autoComplete="off" spellCheck="false" placeholder={deploymentOperation.confirmationPhrase}/></label><button type="button" className="primary-button" disabled={!walletReady || !deploymentExecutionEnabled || busy || deploymentConfirmationPhrase !== deploymentOperation.confirmationPhrase} onClick={confirmDeployment}>Sign exact transaction with local Owner vault</button></>}
-          {deploymentOperation.state === 'signed' && <><p className="fine-print">Owner signature verified and stored. No transaction has been broadcast. This second approval is bound to the exact transaction ID above.</p><label>Type transaction-specific broadcast phrase: {deploymentOperation.broadcastApproval?.confirmationPhrase}<input value={broadcastConfirmationPhrase} onChange={event => setBroadcastConfirmationPhrase(event.target.value)} autoComplete="off" spellCheck="false" placeholder={deploymentOperation.broadcastApproval?.confirmationPhrase}/></label><button type="button" className="primary-button" disabled={!walletReady || !deploymentExecutionEnabled || busy || !deploymentOperation.broadcastApproval || broadcastConfirmationPhrase !== deploymentOperation.broadcastApproval.confirmationPhrase} onClick={broadcastApprovedDeployment}>Broadcast this exact approved transaction</button></>}
+          {deploymentOperation.state === 'prepared' && <p className="fine-print">The exact unsigned deployment is durably recorded. It will not be signed or broadcast unless the single application session, Render signer, automatic execution flag, Mainnet gates, and fresh resource preflight all pass.</p>}
+          {deploymentOperation.state === 'signed' && <p className="fine-print">A legacy signed deployment is recorded. Separate manual broadcast is retired. Reconcile its existing transaction ID; do not submit another deployment.</p>}
+          {['broadcast','broadcast-unknown'].includes(deploymentOperation.state) && <p className="fine-print">The backend submitted the exact deployment once. Wait for solidified receipt and runtime verification; do not retry or rebroadcast.</p>}
           <div className="button-row"><button type="button" className="outline-button" disabled={!walletReady || busy} onClick={refreshDeploymentStatus}><RefreshCw size={15}/> Reconcile status</button></div>
-          {!deploymentExecutionEnabled && <p className="fine-print">Signing and broadcast remain locked until database durability, backup/restore and independent production acceptance gates pass. A separate transaction-specific phrase is required before any broadcast.</p>}
+          {!deploymentExecutionEnabled && <p className="fine-print">Signing and broadcast remain disabled until database durability, backup/restore, automatic-execution and independent production acceptance gates pass. No additional workspace password or transaction confirmation phrase is required after the valid application session; the backend still enforces exact-intent and policy checks.</p>}
         </div>}
       </div>}
       {show('portfolio') && <div className="trax-deploy-actions"><button type="button" className="secondary-button" disabled={!walletReady || busy || !tokenAddress} onClick={refresh}><RefreshCw size={15}/> Refresh Mainnet state</button></div>}
@@ -893,7 +828,7 @@ export default function TRXMainnetPanel({ wallet, onConnect, activePage = 'home'
 
     {show('withdraw-trx') && <div className="trax-actions" aria-label="Native TRX withdrawal">
       <h3>Send native TRX · Owner Wallet</h3>
-      <p className="fine-print">Native TRX Mainnet transfer from the Owner's encrypted local vault to any valid TRON Mainnet address. This is not a TRӾ or USDT token transfer. Each operation is prepared, balance-reserved, reviewed, locally signed and reconciled independently. Bandwidth fallback must fit the fee budget selected for this operation.</p>
+      <p className="fine-print">Native TRX Mainnet transfer from the configured Owner identity to any valid TRON Mainnet address. This is not a TRӾ or USDT token transfer. Each operation is prepared, balance-reserved, signed by the Render Owner signer, broadcast once and reconciled automatically after the authenticated submission. Bandwidth fallback must fit the fee budget selected for this operation.</p>
       <div className="trax-stats">
         <article><span>Owner native TRX balance</span><b>{usdtWithdrawalTrxBalanceSun === null ? 'Not refreshed' : formatTokenUnits(usdtWithdrawalTrxBalanceSun) + ' TRX'}</b><small>{nativeTrxBalanceAt ? 'Read at ' + new Date(nativeTrxBalanceAt).toLocaleString() : 'Live Mainnet balance required'}</small></article>
         <article><span>Reserved for prepared / unresolved TRX sends</span><b>{formatTokenUnits(nativeTrxReservedBalanceSun)} TRX</b><small>Active Owner transfer reservations</small></article>
@@ -902,7 +837,7 @@ export default function TRXMainnetPanel({ wallet, onConnect, activePage = 'home'
       </div>
       <div className="button-row"><button type="button" className="secondary-button" disabled={!walletReady || busy} onClick={refreshOwnerNativeTrxBalance}><RefreshCw size={14}/> Refresh native TRX balance</button></div>
       <div className="trax-operation-stepper" aria-label="Native TRX withdrawal steps">
-        <span className="complete">1 · Network</span><span className="complete">2 · Asset</span><span className={trxWithdrawalStep === 1 ? 'active' : 'complete'}>3 · Recipient</span><span className={trxWithdrawalStep === 2 ? 'active' : ''}>4 · Amount</span><span>5 · Review &amp; confirm</span>
+        <span className="complete">1 · Network</span><span className="complete">2 · Asset</span><span className={trxWithdrawalStep === 1 ? 'active' : 'complete'}>3 · Recipient</span><span className={trxWithdrawalStep === 2 ? 'active' : ''}>4 · Amount</span><span>5 · Submit</span>
       </div>
       <label>Network<input value="TRON Mainnet" readOnly/></label>
       <label>Asset<input value="Native TRX" readOnly/></label>
@@ -913,14 +848,14 @@ export default function TRXMainnetPanel({ wallet, onConnect, activePage = 'home'
         <div className="trax-recipient-result"><span>Recipient address</span><b>{nativeTrxWithdrawalRecipient}</b><button type="button" className="outline-button" onClick={() => setTrxWithdrawalStep(1)}>Change recipient</button></div>
         <label>Withdrawal amount (TRX)<input value={nativeTrxWithdrawalAmount} onChange={event => setNativeTrxWithdrawalAmount(event.target.value)} inputMode="decimal" placeholder="0.000001"/></label>
         <div className="trax-balance-note">Six decimal places · Requested base units: {(() => { try { return parseTokenUnits(nativeTrxWithdrawalAmount) } catch { return '—' } })()}</div>
-        <div className="button-row"><button type="button" className="outline-button" onClick={() => setTrxWithdrawalStep(1)}>Back</button><button type="button" className="primary-button" disabled={!walletReady || busy || !nativeTrxWithdrawalRecipient.trim() || !nativeTrxWithdrawalAmount.trim() || !feeCapSun} onClick={prepareNativeTrxWithdrawal}><ArrowUpRight size={15}/> Review native TRX withdrawal</button></div>
+        <div className="button-row"><button type="button" className="outline-button" onClick={() => setTrxWithdrawalStep(1)}>Back</button><button type="button" className="primary-button" disabled={!walletReady || busy || !nativeTrxWithdrawalRecipient.trim() || !nativeTrxWithdrawalAmount.trim() || !feeCapSun} onClick={prepareNativeTrxWithdrawal}><ArrowUpRight size={15}/> Send native TRX</button></div>
       </>}
       <div className="trax-history"><h4>Recent native TRX withdrawals</h4>{!nativeTrxWithdrawalHistory.length ? <p className="fine-print">No native TRX withdrawals are recorded in the Owner operation ledger yet.</p> : <div className="transaction-list">{nativeTrxWithdrawalHistory.map(item => <article className="transaction-row" key={item.operationId}><div><b>{formatTokenUnits(item.args?.[1] || '0')} TRX</b><span>To {item.args?.[0] || 'Unknown recipient'}</span></div><div><b>{String(item.state || 'unknown').replaceAll('-', ' ')}</b><span>{item.blockNumber ? 'Solidified block ' + item.blockNumber : item.transactionId ? 'Transaction submitted' : 'No transaction broadcast'}</span></div><div><button type="button" className="trax-receipt-open" onClick={() => setSelectedWithdrawalReceipt({ ...item, asset: 'TRX' })}>Open receipt</button>{item.transactionId ? <a href={'https://tronscan.org/#/transaction/' + item.transactionId} target="_blank" rel="noreferrer">{item.transactionId.slice(0, 12)}… <ExternalLink size={11}/></a> : <span>{item.failureCode || 'Awaiting transaction'}</span>}</div></article>)}</div>}</div>
     </div>}
 
     {show('withdraw-usdt') && <div className="trax-actions" aria-label="Official USDT withdrawal">
       <h3>Withdraw official USDT · TRC20</h3>
-      <p className="fine-print">Asset: USDT · Mainnet contract: {OFFICIAL_USDT_MAINNET_CONTRACT} · 6 decimals. The Owner wallet signs locally; the Resource API checks the exact transfer, resource budget, Owner permission and solidified receipt. Network fees are paid in native TRX from the Owner wallet and are never taken from the USDT amount.</p>
+      <p className="fine-print">Asset: USDT · Mainnet contract: {OFFICIAL_USDT_MAINNET_CONTRACT} · 6 decimals. The Render Owner signer signs the exact transfer on the backend; the Resource API checks the resource budget, Owner permission and solidified receipt. Network fees are paid in native TRX from the Owner wallet and are never taken from the USDT amount.</p>
       <div className="trax-stats">
         <article><span>Owner official USDT balance</span><b>{usdtWithdrawalBalance === null ? 'Not refreshed' : formatTokenUnits(usdtWithdrawalBalance) + ' USDT'}</b><small>{usdtWithdrawalBalanceAt ? 'Read at ' + new Date(usdtWithdrawalBalanceAt).toLocaleString() : 'Live Mainnet balance required before preparation'}</small></article>
         <article><span>Reserved for prepared / unresolved transfers</span><b>{formatTokenUnits(usdtWithdrawalReservedBalance)} USDT</b><small>Active reservations are deducted before new withdrawals</small></article>
@@ -930,7 +865,7 @@ export default function TRXMainnetPanel({ wallet, onConnect, activePage = 'home'
       </div>
       <div className="button-row"><button type="button" className="secondary-button" disabled={!walletReady || busy} onClick={refreshUsdtWithdrawalBalance}><RefreshCw size={14}/> Refresh USDT balance</button></div>
       <div className="trax-operation-stepper" aria-label="Official USDT withdrawal steps">
-        <span className="complete">1 · Network</span><span className="complete">2 · Asset</span><span className={usdtWithdrawalStep === 1 ? 'active' : 'complete'}>3 · Recipient</span><span className={usdtWithdrawalStep === 2 ? 'active' : ''}>4 · Amount</span><span>5 · Review &amp; confirm</span>
+        <span className="complete">1 · Network</span><span className="complete">2 · Asset</span><span className={usdtWithdrawalStep === 1 ? 'active' : 'complete'}>3 · Recipient</span><span className={usdtWithdrawalStep === 2 ? 'active' : ''}>4 · Amount</span><span>5 · Submit</span>
       </div>
       <label>Network<input value="TRON Mainnet" readOnly/></label>
       <label>Asset<input value="Official USDT · TRC20" readOnly/></label>
@@ -941,9 +876,9 @@ export default function TRXMainnetPanel({ wallet, onConnect, activePage = 'home'
         <div className="trax-recipient-result"><span>Recipient address</span><b>{usdtWithdrawalRecipient}</b><button type="button" className="outline-button" onClick={() => setUsdtWithdrawalStep(1)}>Change recipient</button></div>
         <label>Withdrawal amount (USDT)<input value={usdtWithdrawalAmount} onChange={event => setUsdtWithdrawalAmount(event.target.value)} inputMode="decimal" placeholder="0.00"/></label>
         <div className="trax-balance-note">Six decimal places · Requested base units: {(() => { try { return parseTokenUnits(usdtWithdrawalAmount) } catch { return '—' } })()}</div>
-        <div className="button-row"><button type="button" className="outline-button" onClick={() => setUsdtWithdrawalStep(1)}>Back</button><button type="button" className="primary-button" disabled={!walletReady || busy || !usdtWithdrawalRecipient.trim() || !usdtWithdrawalAmount.trim() || !feeCapSun} onClick={prepareUsdtWithdrawal}><ArrowUpRight size={15}/> Review official USDT withdrawal</button></div>
+        <div className="button-row"><button type="button" className="outline-button" onClick={() => setUsdtWithdrawalStep(1)}>Back</button><button type="button" className="primary-button" disabled={!walletReady || busy || !usdtWithdrawalRecipient.trim() || !usdtWithdrawalAmount.trim() || !feeCapSun} onClick={prepareUsdtWithdrawal}><ArrowUpRight size={15}/> Send official USDT</button></div>
       </>}
-      <p className="fine-print">Preparation is unsigned. The next screen displays the exact recipient, amount, fee ceiling and Mainnet resource estimate. A separate explicit confirmation is required. Insufficient Energy, Bandwidth, TRX fallback or database readiness blocks signing. An ambiguous broadcast is reconciled by transaction ID; it is never automatically retried.</p>
+      <p className="fine-print">Preparation is unsigned. The application session authorizes the Render Owner signer to sign and broadcast the exact prepared operation automatically when the recipient, amount, fee ceiling, Mainnet resource preflight and every database and execution gate pass. Insufficient Energy, Bandwidth, TRX fallback or database readiness blocks signing. An ambiguous broadcast is reconciled by transaction ID; it is never automatically retried.</p>
       <a href={'https://tronscan.org/#/contract/' + OFFICIAL_USDT_MAINNET_CONTRACT} target="_blank" rel="noreferrer">Official USDT contract on TRONSCAN <ExternalLink size={12}/></a>
 
       <div className="trax-history">
@@ -979,7 +914,7 @@ export default function TRXMainnetPanel({ wallet, onConnect, activePage = 'home'
 
     {show('batch') && <div className="trax-actions">
       <h3>Batch wallet credits</h3>
-      <p className="fine-print">Issue multiple recipient credits in one contract call. Maximum 50 addresses per batch. Review every address and amount before requesting backend Owner confirmation.</p>
+      <p className="fine-print">Issue multiple recipient credits in one contract call. Maximum 50 addresses per batch. Validate every address and amount before submitting; the backend revalidates the exact batch before automatic signing.</p>
       <label>Recipient list (one TRON_ADDRESS,AMOUNT per line)<textarea value={batchInput} onChange={e => setBatchInput(e.target.value)} rows={7} placeholder={'TAddressOne,100\nTAddressTwo,250'}/></label>
       <div className="trax-balance-note">Maximum 50 rows · Amounts use six token decimals.</div>
       <button type="button" className="primary-button" disabled={!walletReady || busy || !tokenAddress || !snapshot?.mintingEnabled || snapshot?.paused || !feeCapSun || !batchInput.trim()} onClick={batchCredit}>Review &amp; batch-credit addresses</button>
@@ -989,7 +924,7 @@ export default function TRXMainnetPanel({ wallet, onConnect, activePage = 'home'
       <h3>Emergency transfer controls</h3>
       <div className={snapshot?.paused ? 'trax-state-banner warning' : 'trax-state-banner success'}><b>{snapshot ? snapshot.paused ? 'Transfers currently paused' : 'Transfers currently active' : 'Contract state not loaded'}</b><span>{snapshot ? snapshot.paused ? 'Token transfers and owner issuance are blocked until the owner unpauses.' : 'Transfers are available subject to normal TRC-20 balances and allowances.' : 'Refresh contract state before making an emergency change.'}</span></div>
       <div className="button-row"><button type="button" className="primary-button" disabled={!walletReady || busy || !tokenAddress || !snapshot || snapshot.paused || !feeCapSun} onClick={pause}>Emergency pause transfers</button><button type="button" className="outline-button" disabled={!walletReady || busy || !tokenAddress || !snapshot?.paused || !feeCapSun} onClick={unpauseTransfers}>Unpause transfers</button></div>
-      <p className="fine-print">Only the current on-chain owner can change pause state. Both actions require separate backend Owner confirmation and sufficient Mainnet network resources.</p>
+      <p className="fine-print">Only the current on-chain owner can change pause state. The authenticated application session authorizes the Render Owner signer; contract permissions, exact intent and sufficient Mainnet resources are checked before execution.</p>
     </div>}
 
     {show('minting') && <div className="trax-actions">
@@ -1074,10 +1009,8 @@ export default function TRXMainnetPanel({ wallet, onConnect, activePage = 'home'
         <b>{pendingOperation.executionEnabled ? 'Execution gates enabled' : 'Execution remains disabled'}</b>
         <span>{pendingOperation.executionEnabled ? 'The backend will repeat contract, permission and resource checks immediately before signing.' : 'This prepared intent is review-only until verified database durability and the separate Mainnet execution acknowledgement are configured.'}</span>
       </div>
-      {pendingOperation.state === 'awaiting-confirmation' && pendingOperation.executionEnabled && <label>Type the exact confirmation phrase: {pendingOperation.confirmationPhrase}<input value={confirmationPhrase} onChange={event => setConfirmationPhrase(event.target.value)} autoComplete="off" spellCheck="false"/></label>}
       {pendingOperation.transactionId && <p className="fine-print">Transaction ID: {pendingOperation.transactionId} · State: {pendingOperation.state}</p>}
       <div className="button-row">
-        <button type="button" className="primary-button" disabled={busy || !pendingOperation.executionEnabled || pendingOperation.state !== 'awaiting-confirmation' || confirmationPhrase !== pendingOperation.confirmationPhrase} onClick={confirmOwnerOperation}>Confirm exact operation &amp; submit</button>
         {pendingOperation.transactionId && <button type="button" className="outline-button" disabled={busy} onClick={refreshPendingOperation}>Refresh receipt status</button>}
         <button type="button" className="outline-button" disabled={busy || pendingOperation.state !== 'awaiting-confirmation'} onClick={cancelOwnerOperation}>Cancel prepared operation</button>
       </div>

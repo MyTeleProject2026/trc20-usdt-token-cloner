@@ -1,15 +1,10 @@
-import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import pg from 'pg'
 import { isIP } from 'node:net'
-import { TronWeb } from 'tronweb'
 import { createSponsorTransactionEngine } from './sponsor-engine.mjs'
 import { normalizePostgresTlsMode } from './scripts/sponsor-ledger-database-identity.mjs'
-import { assertKmsSignerConfiguration } from './kms-tron-signer.mjs'
-import { assertRenderSignerConfiguration } from './render-tron-signer.mjs'
 
 const { Pool } = pg
-const SESSION_TTL_MS = 15 * 60_000
-const CHALLENGE_TTL_MS = 5 * 60_000
 const INTENT_TTL_MS = 5 * 60_000
 const IDEMPOTENCY = /^[A-Za-z0-9._:-]{24,128}$/
 const TXID = /^[0-9a-f]{64}$/i
@@ -17,8 +12,6 @@ const SPONSOR_LEDGER_MIGRATION_VERSION = '20261126_sponsor_operations_ledger.sql
 const SPONSOR_LEDGER_MIGRATION_SHA256 = 'cb2f2a8e1eba285dc196dbc904c68996bdaf64b9c11d80bd56a87a5866d5d32a'
 const SPONSOR_RECIPIENT_MIGRATION_VERSION = '20261128_sponsor_arbitrary_trx_transfer.sql'
 const SPONSOR_RECIPIENT_MIGRATION_SHA256 = 'b03b9abd49bc255158ed9ea61baa51690dea66f2d66374ac97c8fe5373443239'
-const CONFIRMATION = 'CONFIRM TRON MAINNET SPONSOR TRANSACTION'
-const challenges = new Map()
 const intents = new Map()
 let pool
 const schemaPromises = new WeakMap()
@@ -54,13 +47,48 @@ function validAddress(value) {
   const checksum = createHash('sha256').update(createHash('sha256').update(body).digest()).digest().subarray(0, 4)
   return checksum.equals(payload.subarray(21))
 }
+function intentMessage(value) {
+  return [
+    'TRON TRANSFER SPONSOR TRANSACTION AUTHORIZATION',
+    'Network: TRON Mainnet',
+    'Sponsor: ' + value.sponsorAddress,
+    'Configured Owner: ' + value.ownerAddress,
+    'Recipient: ' + value.recipientAddress,
+    'Operation: ' + value.operation,
+    'Resource: ' + value.resource,
+    'Amount (sun): ' + value.amountSun,
+    'Idempotency key: ' + value.idempotencyKey,
+    'Expires: ' + new Date(value.expiresAt).toISOString(),
+    'This message authorizes only the exact Sponsor operation above. It is not a TRON transaction.',
+  ].join('\n')
+}
+
+function classifySponsorDatabaseError(error) {
+  const code = String(error?.code || '')
+  if (code === 'ECONNREFUSED') return 'connection-refused'
+  if (code === 'ETIMEDOUT' || code === 'ESOCKETTIMEDOUT') return 'connection-timeout'
+  if (code === 'ENOTFOUND' || code === 'EAI_AGAIN') return 'database-host-unresolved'
+  if (code === 'EHOSTUNREACH' || code === 'ENETUNREACH') return 'database-host-unreachable'
+  if (code === 'ECONNRESET') return 'connection-reset'
+  if (code === '28P01' || code === '28000') return 'authentication-failed'
+  if (code === '3D000') return 'database-not-found'
+  if (code === '42501') return 'permission-denied'
+  if (code === '57P03') return 'database-unavailable'
+  if (code.startsWith('08')) return 'connection-failed'
+  return 'query-failed'
+}
+
+function sponsorLedgerDurabilityVerified(env = process.env) {
+  return env.SPONSOR_LEDGER_DURABLE === 'true'
+    && env.SPONSOR_LEDGER_BACKUP_VERIFIED === 'true'
+    && env.SPONSOR_LEDGER_RESTORE_TESTED === 'true'
+}
+
 function positiveSun(value) {
   return typeof value === 'string' && /^[1-9][0-9]{0,20}$/.test(value) && BigInt(value) <= (1n << 63n) - 1n
 }
 function cleanup(now = Date.now()) {
-  for (const [key, value] of challenges) if (value.expiresAt <= now) challenges.delete(key)
   for (const [key, value] of intents) if (value.expiresAt <= now) intents.delete(key)
-  while (challenges.size > 5000) challenges.delete(challenges.keys().next().value)
   while (intents.size > 5000) intents.delete(intents.keys().next().value)
 }
 async function readBody(req, maxBytes = 16_384) {
@@ -195,6 +223,18 @@ export function sponsorDatabaseTargetIdentityInfo(env = process.env) {
   }
 }
 
+export function databaseTargetIdentityMatches(env = process.env) {
+  // Compare the actual Sponsor runtime URL, not the approved direct Owner
+  // Admin URL. The runtime selector normalizes Neon pooler hostnames so the
+  // direct and pooled forms resolve to the same logical database identity.
+  const runtime = sponsorDatabaseConnectionInfo(env)
+  const expected = String(env.OWNER_ADMIN_EXPECTED_DATABASE_IDENTITY_SHA256 || '').trim().toLowerCase()
+  return runtime.configured === true
+    && /^[a-f0-9]{64}$/.test(expected)
+    && typeof runtime.identityFingerprint === 'string'
+    && runtime.identityFingerprint.toLowerCase() === expected
+}
+
 function getPool(env) {
   const connectionString = sponsorDatabaseConnectionString(env)
   if (!connectionString) return null
@@ -291,93 +331,6 @@ async function readSponsorWritesPaused(db) {
   return result.rows?.[0]?.writes_paused === true
 }
 
-function sessionSecret(env) {
-  return typeof env.SPONSOR_SESSION_SECRET === 'string' && Buffer.byteLength(env.SPONSOR_SESSION_SECRET) >= 32
-    ? env.SPONSOR_SESSION_SECRET : null
-}
-function sponsorLedgerDurabilityVerified(env) {
-  return env.SPONSOR_LEDGER_DURABLE === 'true'
-    && env.SPONSOR_LEDGER_BACKUP_VERIFIED === 'true'
-    && env.SPONSOR_LEDGER_RESTORE_TESTED === 'true'
-}
-function issueSession(address, env, now = Date.now()) {
-  const secret = sessionSecret(env)
-  if (!secret) throw new Error('sponsor-session-secret-not-configured')
-  const payload = Buffer.from(JSON.stringify({ address, network: 'mainnet', exp: now + SESSION_TTL_MS })).toString('base64url')
-  const signature = createHmac('sha256', secret).update(payload).digest('base64url')
-  return payload + '.' + signature
-}
-function verifySession(req, env, now = Date.now()) {
-  const secret = sessionSecret(env)
-  if (!secret) return null
-  const authorization = String(req.headers?.authorization || '')
-  const match = authorization.match(/^Bearer ([A-Za-z0-9_.-]{30,2048})$/)
-  if (!match) return null
-  const [payload, signature] = match[1].split('.')
-  if (!payload || !signature) return null
-  const expected = createHmac('sha256', secret).update(payload).digest('base64url')
-  if (!equalText(signature, expected)) return null
-  try {
-    const value = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'))
-    if (value.network !== 'mainnet' || value.exp <= now || value.address !== env.SPONSOR_MAINNET_ADDRESS) return null
-    return value
-  } catch { return null }
-}
-function challengeMessage({ address, nonce, expiresAt }) {
-  return [
-    'TRON TRANSFER SPONSOR WALLET SESSION',
-    'Network: TRON Mainnet',
-    'Address: ' + address,
-    'Nonce: ' + nonce,
-    'Expires: ' + new Date(expiresAt).toISOString(),
-    'Purpose: authenticate this Sponsor Wallet session only; this message is not a transaction.',
-  ].join('\n')
-}
-function intentMessage(value) {
-  return [
-    'TRON TRANSFER SPONSOR TRANSACTION AUTHORIZATION',
-    'Network: TRON Mainnet',
-    'Sponsor: ' + value.sponsorAddress,
-    'Configured Owner: ' + value.ownerAddress,
-    'Recipient: ' + value.recipientAddress,
-    'Operation: ' + value.operation,
-    'Resource: ' + value.resource,
-    'Amount (sun): ' + value.amountSun,
-    'Idempotency key: ' + value.idempotencyKey,
-    'Expires: ' + new Date(value.expiresAt).toISOString(),
-    'This message authorizes only the exact Sponsor operation above. It is not a TRON transaction.',
-  ].join('\n')
-}
-
-function classifySponsorDatabaseError(error) {
-  const code = String(error?.code || '')
-  if (code === 'ECONNREFUSED') return 'connection-refused'
-  if (code === 'ETIMEDOUT' || code === 'ESOCKETTIMEDOUT') return 'connection-timeout'
-  if (code === 'ENOTFOUND' || code === 'EAI_AGAIN') return 'database-host-unresolved'
-  if (code === 'EHOSTUNREACH' || code === 'ENETUNREACH') return 'database-host-unreachable'
-  if (code === 'ECONNRESET') return 'connection-reset'
-  if (code === '28P01' || code === '28000') return 'authentication-failed'
-  if (code === '3D000') return 'database-not-found'
-  if (code === '42501') return 'permission-denied'
-  if (code === '57P03') return 'database-unavailable'
-  if (code.startsWith('08')) return 'connection-failed'
-  return 'query-failed'
-}
-
-export function databaseTargetIdentityMatches(env = process.env) {
-  const expected = typeof env.OWNER_ADMIN_EXPECTED_DATABASE_IDENTITY_SHA256 === 'string'
-    ? env.OWNER_ADMIN_EXPECTED_DATABASE_IDENTITY_SHA256.trim().toLowerCase()
-    : ''
-  if (!/^[0-9a-f]{64}$/.test(expected)) return false
-
-  // Pin both the approved direct endpoint and the actual runtime connection.
-  // A valid OWNER_ADMIN_DATABASE_URL must not mask a Sponsor pool configured
-  // to point at a different database. Pooled Neon hostnames are canonicalized
-  // by sponsorDatabaseConnectionInfo before comparing their logical identity.
-  const approved = sponsorDatabaseTargetIdentityInfo(env).identityFingerprint
-  const runtime = sponsorDatabaseConnectionInfo(env).identityFingerprint
-  return approved === expected && runtime === expected
-}
 
 export function createSponsorResourceApi({
   env = process.env,
@@ -387,11 +340,7 @@ export function createSponsorResourceApi({
   getDatabase = () => getPool(env),
   authenticateManagedSession = null,
   authenticateOwnerAdminSession = null,
-  kmsSigner = null,
-  verifyMessage = async (message, signature) => {
-    const verifier = new TronWeb({ fullHost: 'https://api.trongrid.io' })
-    return verifier.trx.verifyMessageV2(message, signature)
-  },
+  managedSigner = null,
   send,
   now = () => Date.now(),
 } = {}) {
@@ -431,37 +380,25 @@ export function createSponsorResourceApi({
     return true
   }
   const reply = (res, status, value, origin) => { send(res, status, value, origin); return true }
-  const localSponsorSigningImplemented = () => typeof engine.prepare === 'function' && typeof engine.submitSigned === 'function'
-  function kmsSigningStatus() {
+  function managedSigningStatus() {
     const renderMode = env.TRON_RENDER_SIGNING_ENABLED === 'true'
-    const kmsMode = env.TRON_KMS_SIGNING_ENABLED === 'true'
-    if (!renderMode && !kmsMode) return { enabled: false, ready: true, signingMode: 'client-local' }
-    if (renderMode && kmsMode) return { enabled: true, ready: false, signingMode: 'managed-unavailable' }
-    if (typeof kmsSigner?.signPreparedTransaction !== 'function') return { enabled: true, ready: false, signingMode: renderMode ? 'render-unavailable' : 'kms-unavailable' }
-    try {
-      if (renderMode) {
-        const tronWeb = new TronWeb({ fullHost: 'https://api.trongrid.io' })
-        assertRenderSignerConfiguration({ role: 'owner', env, tronWeb })
-        assertRenderSignerConfiguration({ role: 'sponsor', env, tronWeb })
-      } else {
-        assertKmsSignerConfiguration({ role: 'owner', env })
-        assertKmsSignerConfiguration({ role: 'sponsor', env })
-      }
-      return { enabled: true, ready: true, signingMode: renderMode ? 'render-server' : 'kms-server' }
-    } catch {
-      return { enabled: true, ready: false, signingMode: renderMode ? 'render-unavailable' : 'kms-unavailable' }
+    if (!renderMode || env.TRON_KMS_SIGNING_ENABLED === 'true') {
+      return { enabled: false, ready: false, signingMode: renderMode ? 'render-unavailable' : 'render-disabled' }
     }
+    if (typeof managedSigner?.signPreparedTransaction !== 'function') {
+      return { enabled: true, ready: false, signingMode: 'render-unavailable' }
+    }
+    return { enabled: true, ready: true, signingMode: 'render-server' }
   }
 
   let sponsorStatusCache = { at: 0, value: null }
   let sponsorStatusInFlight = null
   const buildStatusPayload = async () => {
         const readiness = engine.readiness()
-        const kmsStatus = kmsSigningStatus()
-        // The engine exposes the client-local signing protocol. This is a code-capability
-        // check only; wallet unlock, Mainnet flags, ledger acceptance and pause state
-        // remain independent gates.
-        const localSignerReady = localSponsorSigningImplemented()
+        const managedStatus = managedSigningStatus()
+        // The transaction engine must expose preparation and signed-submit
+        // primitives. The signing key itself is exclusively Render-managed.
+        const sponsorEngineReady = typeof engine.prepare === 'function' && typeof engine.submitSigned === 'function'
         const databaseConnection = sponsorDatabaseConnectionInfo(env)
         const dbConfigured = databaseConnection.configured
         const expectedDatabaseIdentity = typeof env.OWNER_ADMIN_EXPECTED_DATABASE_IDENTITY_SHA256 === 'string'
@@ -574,9 +511,9 @@ export function createSponsorResourceApi({
           { id: 'ledger-durability-and-restore-attestation', state: ledgerDurabilityVerified ? 'passed' : 'blocked' },
           { id: 'writes-remain-paused-until-release', state: sponsorWritesPaused ? 'passed' : 'blocked' },
           { id: 'owner-session-for-guarded-administration', state: adminConfigured ? 'passed' : 'blocked' },
-          { id: 'session-authentication-configured', state: sessionSecret(env) ? 'passed' : 'blocked' },
-          { id: 'sponsor-local-transaction-signer', state: localSignerReady ? 'passed' : 'blocked' },
-          { id: 'managed-signing-mode-configuration', state: kmsStatus.ready ? 'passed' : 'blocked' },
+          { id: 'session-authentication-configured', state: typeof authenticateManagedSession === 'function' ? 'passed' : 'blocked' },
+          { id: 'sponsor-transaction-engine', state: sponsorEngineReady ? 'passed' : 'blocked' },
+          { id: 'managed-signing-mode-configuration', state: managedStatus.ready ? 'passed' : 'blocked' },
           { id: 'mainnet-execution-explicitly-disabled', state: readiness.enabled !== true ? 'passed' : 'review-required' },
         ]
         const writesReleaseChecks = [
@@ -592,10 +529,10 @@ export function createSponsorResourceApi({
           { id: 'sponsor-ledger-schema-and-control-row', state: databaseReady ? 'passed' : 'blocked' },
           { id: 'sponsor-ledger-migration-checksum', state: databaseStatus === 'ready' ? 'passed' : 'blocked' },
           { id: 'backup-and-restore-attestation', state: ledgerDurabilityVerified ? 'passed' : 'blocked' },
-          { id: 'sponsor-local-signer', state: localSignerReady && readiness.clientSigningAvailable === true ? 'passed' : 'blocked' },
-          { id: 'managed-signing-mode-configuration', state: kmsStatus.ready ? 'passed' : 'blocked' },
+          { id: 'sponsor-transaction-engine', state: sponsorEngineReady && readiness.broadcastAvailable === true ? 'passed' : 'blocked' },
+          { id: 'managed-signing-mode-configuration', state: managedStatus.ready ? 'passed' : 'blocked' },
           { id: 'mainnet-transaction-engine', state: readiness.enabled === true && readiness.broadcastAvailable === true ? 'passed' : 'blocked' },
-          { id: 'sponsor-session-authentication', state: Boolean(sessionSecret(env)) ? 'passed' : 'blocked' },
+          { id: 'sponsor-session-authentication', state: typeof authenticateManagedSession === 'function' ? 'passed' : 'blocked' },
           { id: 'writes-currently-paused', state: sponsorWritesPaused ? 'passed' : 'blocked' },
         ]
         const writesReleaseAvailable = writesReleaseChecks.every(check => check.state === 'passed')
@@ -605,7 +542,7 @@ export function createSponsorResourceApi({
           state: acceptancePassed ? 'ready-for-independent-review' : 'blocked',
           executionEnabled: false,
           checks: acceptanceChecks,
-          note: 'Read-only diagnostic. Passing checks do not authorize Mainnet execution; operator approval and independent acceptance remain required.',
+          note: 'Read-only diagnostic. Passing checks do not enable Mainnet execution; the automatic execution flag and every independent policy gate must also pass.',
         }
         return {
           success: true,
@@ -613,7 +550,7 @@ export function createSponsorResourceApi({
           network: 'TRON Mainnet',
           ownerAddress,
           sponsorAddress: validAddress(env.SPONSOR_MAINNET_ADDRESS) ? env.SPONSOR_MAINNET_ADDRESS : null,
-          sessionAuthenticationConfigured: Boolean(sessionSecret(env)),
+          applicationSessionAuthenticationConfigured: typeof authenticateManagedSession === 'function',
           databaseConfigured: dbConfigured,
           databaseConnection,
           databaseIdentityMatches,
@@ -633,16 +570,16 @@ export function createSponsorResourceApi({
           engineConfigured: readiness.configured === true,
           engineEnabled: readiness.enabled === true,
           broadcastAvailable: readiness.broadcastAvailable === true,
-          clientSigningAvailable: readiness.clientSigningAvailable === true,
-          localSignerReady,
-          managedSigningEnabled: kmsStatus.enabled,
-          managedSigningReady: kmsStatus.ready,
+          clientSigningAvailable: false,
+          serverExecutionAvailable: readiness.serverExecutionAvailable === true,
+          sponsorEngineReady,
+          managedSigningEnabled: managedStatus.enabled,
+          managedSigningReady: managedStatus.ready,
           renderSigningEnabled: env.TRON_RENDER_SIGNING_ENABLED === 'true',
-          renderSigningReady: env.TRON_RENDER_SIGNING_ENABLED === 'true' && kmsStatus.ready,
-          kmsSigningEnabled: env.TRON_KMS_SIGNING_ENABLED === 'true',
-          kmsSigningReady: env.TRON_KMS_SIGNING_ENABLED === 'true' && kmsStatus.ready,
-          signingMode: kmsStatus.signingMode,
-          transactionExecutionAvailable: kmsStatus.ready && localSignerReady && readiness.clientSigningAvailable === true && readiness.enabled === true && readiness.broadcastAvailable === true && ownerWalletEnrolled && sponsorWalletEnrolled && ownerSignerAcceptanceVerified && sponsorSignerAcceptanceVerified && databaseReady && databaseIdentityMatches && !sponsorWritesPaused && Boolean(sessionSecret(env)) && ownerAddressMatches && sponsorIndependent && ledgerDurabilityVerified && env.SPONSOR_WRITES_RELEASE_ENABLED === 'true',
+          renderSigningReady: env.TRON_RENDER_SIGNING_ENABLED === 'true' && managedStatus.ready,
+          signingMode: managedStatus.signingMode,
+          transactionExecutionAvailable: managedStatus.ready && sponsorEngineReady && readiness.enabled === true && readiness.broadcastAvailable === true && ownerWalletEnrolled && sponsorWalletEnrolled && ownerSignerAcceptanceVerified && sponsorSignerAcceptanceVerified && databaseReady && databaseIdentityMatches && !sponsorWritesPaused && typeof authenticateManagedSession === 'function' && ownerAddressMatches && sponsorIndependent && ledgerDurabilityVerified && env.SPONSOR_WRITES_RELEASE_ENABLED === 'true',
+          automaticExecutionAvailable: env.TRON_MANAGED_AUTO_EXECUTION_ENABLED === 'true' && managedStatus.ready && sponsorEngineReady && readiness.enabled === true && readiness.broadcastAvailable === true && ownerWalletEnrolled && sponsorWalletEnrolled && ownerSignerAcceptanceVerified && sponsorSignerAcceptanceVerified && databaseReady && databaseIdentityMatches && !sponsorWritesPaused && typeof authenticateManagedSession === 'function' && ownerAddressMatches && sponsorIndependent && ledgerDurabilityVerified && env.SPONSOR_WRITES_RELEASE_ENABLED === 'true',
           feePolicy: readiness.feePolicy,
           stakingPolicy: readiness.stakingPolicy,
           ownerTopupPolicy: readiness.ownerTopupPolicy,
@@ -879,7 +816,7 @@ export function createSponsorResourceApi({
           transactionExecutionAvailable: !paused,
           message: paused
             ? 'Sponsor Mainnet writes are paused. In-flight operations completed under the control-row lock; no new Sponsor operation can pass the write gate.'
-            : 'Sponsor Mainnet writes are released. No transaction was signed or broadcast by this control action; normal Sponsor authentication, local signing, resource preflight and receipt verification still apply.',
+            : 'Sponsor Mainnet writes are released. No transaction was signed or broadcast by this control action; the application session, Render Sponsor signer, resource preflight and receipt verification still apply.',
         }, origin)
       } catch (error) {
         if (transactionOpen && client) await client.query('ROLLBACK').catch(() => {})
@@ -889,38 +826,8 @@ export function createSponsorResourceApi({
       }
     }
 
-    if (req.method === 'POST' && path === '/api/sponsor/session/challenge') {
-      if (!rateLimit(req, 'session-challenge', 8)) return reply(res, 429, { success: false, error: 'rate-limited' }, origin)
-      let body
-      try { body = await readBody(req) } catch (error) { return reply(res, error.status || 400, { success: false, error: error.message }, origin) }
-      const address = body.address
-      if (!validAddress(address) || address !== env.SPONSOR_MAINNET_ADDRESS || address === ownerAddress) {
-        return reply(res, 403, { success: false, error: 'sponsor-wallet-not-authorized' }, origin)
-      }
-      if (!sessionSecret(env)) return reply(res, 503, { success: false, error: 'sponsor-session-authentication-not-configured' }, origin)
-      const nonce = randomBytes(24).toString('base64url')
-      const expiresAt = now() + CHALLENGE_TTL_MS
-      const message = challengeMessage({ address, nonce, expiresAt })
-      challenges.set(nonce, { address, message, expiresAt })
-      return reply(res, 201, { success: true, address, network: 'TRON Mainnet', nonce, message, expiresAt: new Date(expiresAt).toISOString() }, origin)
-    }
-
-    if (req.method === 'POST' && path === '/api/sponsor/session/verify') {
-      if (!rateLimit(req, 'session-verify', 8)) return reply(res, 429, { success: false, error: 'rate-limited' }, origin)
-      let body
-      try { body = await readBody(req) } catch (error) { return reply(res, error.status || 400, { success: false, error: error.message }, origin) }
-      const challenge = challenges.get(body.nonce)
-      if (!challenge || challenge.expiresAt <= now() || challenge.address !== body.address) return reply(res, 401, { success: false, error: 'challenge-expired-or-invalid' }, origin)
-      challenges.delete(body.nonce)
-      if (typeof body.signature !== 'string' || !/^(?:0x)?[0-9a-f]{130}$/i.test(body.signature)) return reply(res, 400, { success: false, error: 'invalid-message-signature' }, origin)
-      try {
-        const recovered = await verifyMessage(challenge.message, body.signature)
-        if (recovered !== challenge.address) return reply(res, 401, { success: false, error: 'sponsor-signature-address-mismatch' }, origin)
-        const token = issueSession(challenge.address, env, now())
-        return reply(res, 200, { success: true, network: 'TRON Mainnet', address: challenge.address, token, expiresAt: new Date(now() + SESSION_TTL_MS).toISOString() }, origin)
-      } catch {
-        return reply(res, 401, { success: false, error: 'sponsor-signature-verification-failed' }, origin)
-      }
+    if (path === '/api/sponsor/session/challenge' || path === '/api/sponsor/session/verify') {
+      return reply(res, 410, { success: false, error: 'SPONSOR_WALLET_AUTH_RETIRED_USE_APPLICATION_SESSION' }, origin)
     }
 
     if (req.method === 'GET' && path === '/api/tron/sponsorship/resource-delegations') {
@@ -944,7 +851,7 @@ export function createSponsorResourceApi({
     const managedSessionAuth = typeof authenticateManagedSession === 'function'
     const session = managedSessionAuth
       ? await authenticateManagedSession(req, { requireCsrf: req.method !== 'GET' })
-      : verifySession(req, env, now())
+      : null
     if (!session) return reply(res, 401, { success: false, error: 'sponsor-session-required' }, origin)
     // A managed Sponsor session is bound to the address enrolled at that time.
     // Re-check it against the currently configured Mainnet Sponsor identity on
@@ -970,21 +877,22 @@ export function createSponsorResourceApi({
       const intent = { intentId: randomBytes(24).toString('base64url'), sponsorAddress: session.address, ownerAddress, recipientAddress, operation, resource, amountSun, idempotencyKey, expiresAt }
       const message = intentMessage(intent)
       intents.set(intent.intentId, { ...intent, message })
-      return reply(res, 201, { success: true, intentId: intent.intentId, message, expiresAt: new Date(expiresAt).toISOString(), confirmationPhrase: CONFIRMATION }, origin)
+      return reply(res, 201, { success: true, intentId: intent.intentId, message, expiresAt: new Date(expiresAt).toISOString() }, origin)
     }
 
 
     if (req.method === 'POST' && path === '/api/sponsor/operations/prepare') {
       if (!databaseTargetIdentityMatches(env)) return reply(res, 503, { success: false, error: 'sponsor-ledger-database-identity-not-accepted' }, origin)
       if (!sponsorLedgerDurabilityVerified(env)) return reply(res, 503, { success: false, error: 'sponsor-ledger-durability-not-verified' }, origin)
-      if ((!localSponsorSigningImplemented() && !kmsSigningStatus().ready) || typeof engine.prepare !== 'function') return reply(res, 423, { success: false, error: 'sponsor-signer-not-implemented' }, origin)
-      if (engine.readiness().clientSigningAvailable !== true) return reply(res, 423, { success: false, error: 'sponsor-mainnet-execution-gates-disabled' }, origin)
+      if (typeof engine.prepare !== 'function') return reply(res, 503, { success: false, error: 'sponsor-transaction-engine-unavailable' }, origin)
+      const prepareReadiness = engine.readiness()
+      if (prepareReadiness.enabled !== true || prepareReadiness.broadcastAvailable !== true) return reply(res, 423, { success: false, error: 'sponsor-mainnet-execution-gates-disabled' }, origin)
       if (!rateLimit(req, 'prepare', 5)) return reply(res, 429, { success: false, error: 'rate-limited' }, origin)
       let body
       try { body = await readBody(req) } catch (error) { return reply(res, error.status || 400, { success: false, error: error.message }, origin) }
       const intent = intents.get(body.intentId)
       if (!intent || intent.expiresAt <= now() || intent.sponsorAddress !== session.address) return reply(res, 409, { success: false, error: 'intent-expired-or-already-used', retryAllowed: false }, origin)
-      if (body.confirmPhrase !== CONFIRMATION) return reply(res, 400, { success: false, error: 'explicit-operation-confirmation-required' }, origin)
+      if (env.TRON_MANAGED_AUTO_EXECUTION_ENABLED !== 'true' || body.autoExecute !== true) return reply(res, 423, { success: false, error: 'managed-automatic-execution-disabled' }, origin)
       intents.delete(body.intentId)
       const db = getDatabase()
       if (!db) return reply(res, 503, { success: false, error: 'durable-idempotency-storage-required' }, origin)
@@ -1033,7 +941,7 @@ export function createSponsorResourceApi({
           resource: intent.resource, amountSun: intent.amountSun, sponsorAddress: prepared.sponsorAddress,
           ownerAddress, recipientAddress: prepared.ownerAddress, unsignedTransaction: prepared.transaction, feePolicy: prepared.feePolicy,
           expiresAt: new Date(Number(prepared.transaction.raw_data.expiration)).toISOString(),
-          note: kmsSigningStatus().signingMode === 'render-server' ? 'Unsigned Mainnet transaction only. The isolated Render Sponsor signer may sign this exact payload after explicit submission; no private key is sent to the browser.' : 'Unsigned Mainnet transaction only. Sign locally in the imported Sponsor vault; do not alter transaction bytes.',
+          note: 'Unsigned Mainnet transaction only. The isolated Render Sponsor signer executes this exact payload automatically after the shared application session and all safety gates pass; no private key is sent to the browser.',
         }, origin)
       } catch {
         if (client && open) await client.query('ROLLBACK').catch(() => {})
@@ -1071,17 +979,17 @@ export function createSponsorResourceApi({
     if (req.method === 'POST' && path === '/api/sponsor/operations/submit') {
       if (!databaseTargetIdentityMatches(env)) return reply(res, 503, { success: false, error: 'sponsor-ledger-database-identity-not-accepted' }, origin)
       if (!sponsorLedgerDurabilityVerified(env)) return reply(res, 503, { success: false, error: 'sponsor-ledger-durability-not-verified' }, origin)
-      if ((!localSponsorSigningImplemented() && !kmsSigningStatus().ready) || typeof engine.submitSigned !== 'function') return reply(res, 423, { success: false, error: 'sponsor-signer-not-implemented' }, origin)
-      if (engine.readiness().clientSigningAvailable !== true) return reply(res, 423, { success: false, error: 'sponsor-mainnet-execution-gates-disabled' }, origin)
-      const managedSigningRequested = env.TRON_RENDER_SIGNING_ENABLED === 'true' || env.TRON_KMS_SIGNING_ENABLED === 'true'
-      const managedSigningAvailable = managedSigningRequested && kmsSigningStatus().ready && typeof kmsSigner?.signPreparedTransaction === 'function'
-      if (managedSigningRequested && !managedSigningAvailable) return reply(res, 503, { success: false, error: env.TRON_RENDER_SIGNING_ENABLED === 'true' ? 'sponsor-render-signer-unavailable' : 'sponsor-kms-signer-unavailable' }, origin)
+      if (!managedSigningStatus().ready || typeof engine.submitSigned !== 'function') return reply(res, 423, { success: false, error: 'sponsor-signer-not-implemented' }, origin)
+      if (engine.readiness().broadcastAvailable !== true) return reply(res, 423, { success: false, error: 'sponsor-mainnet-execution-gates-disabled' }, origin)
+      const managedSigningRequested = env.TRON_RENDER_SIGNING_ENABLED === 'true'
+      const managedSigningAvailable = managedSigningRequested && managedSigningStatus().ready && typeof managedSigner?.signPreparedTransaction === 'function'
+      if (!managedSigningAvailable) return reply(res, 503, { success: false, error: 'sponsor-render-signer-unavailable' }, origin)
       if (!rateLimit(req, 'submit', 3)) return reply(res, 429, { success: false, error: 'rate-limited' }, origin)
       let body
       try { body = await readBody(req, 64_000) } catch (error) { return reply(res, error.status || 400, { success: false, error: error.message }, origin) }
-      if (managedSigningAvailable && body.signedTransaction !== undefined) return reply(res, 400, { success: false, error: 'sponsor-managed-signer-does-not-accept-client-signature' }, origin)
-      if (!IDEMPOTENCY.test(String(body.operationReference || ''))
-        || (!managedSigningAvailable && (!body.signedTransaction || typeof body.signedTransaction !== 'object'))) {
+      if (env.TRON_MANAGED_AUTO_EXECUTION_ENABLED !== 'true' || body.autoExecute !== true) return reply(res, 423, { success: false, error: 'managed-automatic-execution-disabled' }, origin)
+      if (body.signedTransaction !== undefined) return reply(res, 400, { success: false, error: 'sponsor-managed-signer-does-not-accept-client-signature' }, origin)
+      if (!IDEMPOTENCY.test(String(body.operationReference || ''))) {
         return reply(res, 400, { success: false, error: 'invalid-signed-sponsor-transaction' }, origin)
       }
       const db = getDatabase()
@@ -1112,13 +1020,13 @@ export function createSponsorResourceApi({
           await client.query('ROLLBACK'); open = false
           return reply(res, 409, { success: false, error: 'prepared-operation-wallet-configuration-changed', retryAllowed: false }, origin)
         }
-        let signedTransaction = body.signedTransaction
+        let signedTransaction = null
         if (managedSigningAvailable) {
-          const kmsResult = await kmsSigner.signPreparedTransaction({ role: 'sponsor', transaction: row.prepared_transaction })
-          if (kmsResult?.signerAddress !== row.sponsor_address || !kmsResult?.signedTransaction) {
+          const managedResult = await managedSigner.signPreparedTransaction({ role: 'sponsor', transaction: row.prepared_transaction })
+          if (managedResult?.signerAddress !== row.sponsor_address || !managedResult?.signedTransaction) {
             throw new Error('sponsor-managed-signer-identity-mismatch')
           }
-          signedTransaction = kmsResult.signedTransaction
+          signedTransaction = managedResult.signedTransaction
         }
         const result = await engine.submitSigned({
           signedTransaction,

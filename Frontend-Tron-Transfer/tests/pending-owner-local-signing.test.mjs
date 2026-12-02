@@ -4,8 +4,8 @@ import { readFile } from 'node:fs/promises'
 
 test('pending-owner acceptance uses an ephemeral local signer and no injected wallet provider', async () => {
   const source = await readFile(new URL('../src/PendingOwnerAcceptance.jsx', import.meta.url), 'utf8')
-  assert.match(source, /deriveOwnerAccount/)
-  assert.match(source, /createOwnerTronWeb\(account\.privateKey\)/)
+  assert.match(source, /derivePendingOwnerAccount/)
+  assert.match(source, /createPendingOwnerTronWeb\(account\.privateKey\)/)
   assert.match(source, /signer\.trx\.signMessageV2\(challenge\.message\)/)
   assert.match(source, /setOperation\(prepared\.operation\)[\s\S]*signer\.trx\.sign\(prepared\.unsignedTransaction\)/)
   assert.match(source, /pendingSigner\.current=null/)

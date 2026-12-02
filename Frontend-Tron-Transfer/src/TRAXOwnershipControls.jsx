@@ -29,7 +29,7 @@ export default function TRAXOwnershipControls({
 
   return <div className="trax-actions">
     <h3>Two-step ownership transfer</h3>
-    <p className="fine-print">The current on-chain owner proposes a new address. The proposal is prepared through the authenticated Owner API and requires the same explicit operation review, fresh Mainnet preflight and backend confirmation as other writes.</p>
+    <p className="fine-print">The current on-chain owner proposes a new address. The proposal is prepared through the authenticated application API. The Render Owner signer automatically signs and broadcasts it when the shared session, fresh Mainnet preflight and every execution gate pass.</p>
     <label>New owner TRON Mainnet address<input value={nextOwner} onChange={event => setNextOwner(event.target.value)} autoComplete="off" spellCheck="false" placeholder="T..."/></label>
     <div className="button-row">
       <button type="button" className="outline-button" disabled={!tokenAddress || !wallet?.managedSession || !feeCapSun || busy || !nextOwner.trim()} onClick={startTransfer}><ArrowRightLeft size={15}/> Review ownership proposal</button>

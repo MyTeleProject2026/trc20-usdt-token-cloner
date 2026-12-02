@@ -7,8 +7,8 @@ function safeRole(role) {
   return role
 }
 
-function readCsrfCookie(cookieString = '', role) {
-  const match = String(cookieString).match(new RegExp('(?:^|;\\s*)tron_' + role + '_csrf=([^;]+)'))
+function readCsrfCookie(cookieString = '') {
+  const match = String(cookieString).match(/(?:^|;\\s*)tron_app_csrf=([^;]+)/)
   return match ? decodeURIComponent(match[1]) : ''
 }
 
@@ -28,7 +28,7 @@ export function createManagedWalletAuthClient({
     if (body !== undefined) headers['content-type'] = 'application/json'
     if (enrollmentToken) headers['x-' + walletRole + '-enrollment-token'] = enrollmentToken
     if (csrf) {
-      const token = csrfToken || readCsrfCookie(cookieReader(), walletRole)
+      const token = csrfToken || readCsrfCookie(cookieReader())
       if (!token) throw new Error('WALLET_AUTH_CSRF_TOKEN_MISSING')
       headers['x-csrf-token'] = token
     }
@@ -80,12 +80,10 @@ export function createManagedWalletAuthClient({
     enroll: (password, enrollmentToken, currentPassword) => request('/enroll', {
       method: 'POST', body: { password, currentPassword }, enrollmentToken,
     }),
+    enrollWithApplicationSession: () => request('/enroll', { method: 'POST', body: {}, csrf: true }),
     login: (password, email) => request('/login', { method: 'POST', body: { password, ...(typeof email === 'string' && email.trim() ? { email: email.trim().toLowerCase() } : {}) } }),
     session: () => request('/session'),
-    signingChallenge: () => request('/signing-challenge'),
-    verifySigningChallenge: (challengeId, signature) => request('/signing-challenge/verify', {
-      method: 'POST', body: { challengeId, signature }, csrf: true,
-    }),
+    signerIdentity: () => request('/signer-identity', { csrf: true }),
     sessions: () => request('/sessions'),
     revokeSession: sessionId => request('/sessions/' + encodeURIComponent(String(sessionId)) + '/revoke', { method: 'POST', csrf: true }),
     revokeOtherSessions: () => request('/sessions/revoke-others', { method: 'POST', csrf: true }),

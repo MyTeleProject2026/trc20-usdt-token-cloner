@@ -226,7 +226,9 @@ test('existing TRӾ Owner writes use the guarded backend operation API and share
   const allWrites = panel + '\n' + ownership
   assert.match(panel, /apiRequest\('\/api\/owner\/operations\/prepare'/)
   assert.match(panel, /apiRequest\('\/api\/owner\/operations\/'/)
-  assert.match(panel, /confirmationPhrase/)
+  assert.match(panel, /autoExecute: true/)
+  assert.match(panel, /automaticExecutionEnabled/)
+  assert.doesNotMatch(panel, /confirmationPhrase|confirmOwnerOperation/)
   assert.match(panel, /pendingOperation\.executionEnabled/)
   assert.doesNotMatch(allWrites, /sendAndVerifyContractCall|method\.send\(|sendRawTransaction|tronWeb\.trx\.sign/)
   assert.match(api, /calculateDeploymentResourceBudget\(/)

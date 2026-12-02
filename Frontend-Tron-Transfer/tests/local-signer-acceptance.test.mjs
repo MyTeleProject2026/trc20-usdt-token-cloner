@@ -1,65 +1,38 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { runLocalSignerAcceptance } from '../src/lib/local-signer-acceptance.mjs'
+import { readFile } from 'node:fs/promises'
 
-const address = 'TNj5wv4bC5bYTrYWBLPmcxUPRRdx9GRVwp'
-const signature = 'cd'.repeat(65)
+const read = path => readFile(new URL(path, import.meta.url), 'utf8')
 
-test('local signer acceptance requests a role-bound challenge and sends only the signature', async () => {
-  const calls = []
-  const authClient = {
-    async signingChallenge() {
-      calls.push({ method: 'GET' })
-      return { success: true, role: 'owner', challengeId: 'challenge-1', message: 'TRON Mainnet challenge Address: ' + address }
-    },
-    async verifySigningChallenge(challengeId, signed) {
-      calls.push({ method: 'POST', challengeId, signed })
-      return {
-        success: true, verified: true, role: 'owner', address,
-        verifiedAt: '2026-11-26T02:20:00.000Z', auditRecorded: true,
-        transactionCreated: false, broadcast: false, signatureStored: false, privateKeyReceived: false,
-      }
-    },
-  }
-  const tronWeb = {
-    defaultAddress: { base58: address },
-    isAddress: value => value === address,
-    address: { toHex: value => value === address ? '41' + '11'.repeat(20) : '' },
-    trx: { signMessageV2: async message => { assert.equal(message, 'TRON Mainnet challenge Address: ' + address); return signature } },
-  }
-  const result = await runLocalSignerAcceptance({ authClient, tronWeb, address, role: 'owner' })
-  assert.equal(result.verified, true)
-  assert.equal(result.auditRecorded, true)
-  assert.equal(result.broadcast, false)
-  assert.equal('signature' in result, false)
-  assert.equal(calls.length, 2)
-  assert.deepEqual(calls, [
-    { method: 'GET' },
-    { method: 'POST', challengeId: 'challenge-1', signed: signature },
-  ])
+test('Owner and Sponsor signer acceptance checks use the shared application session and Render backend', async () => {
+  const owner = await read('../src/TRXMainnetPanel.jsx')
+  const sponsor = await read('../src/SponsorWalletManager.jsx')
+  const api = await read('../resource-api/wallet-signer-acceptance-api.mjs')
+  assert.match(owner, /verifyManagedOwnerSigner/)
+  assert.match(owner, /wallet\.authClient\.signerIdentity\(\)/)
+  assert.match(sponsor, /verifyManagedSponsorSigner/)
+  assert.match(sponsor, /sponsorAuth\.signerIdentity\(\)/)
+  assert.match(api, /managedSigner\.verifyWalletIdentity\(role\)/)
+  assert.match(api, /managedSigner\.verifySigningCapability\(role\)/)
+  assert.match(api, /signatureRecoveryVerified !== true/)
+  assert.match(api, /transactionCreated: false/)
+  assert.match(api, /transactionSigned: false/)
+  assert.match(api, /broadcast: false/)
+  assert.match(api, /privateKeyReceived: false/)
+  assert.match(api, /privateKeyStored: false/)
+  assert.match(api, /render-server-non-broadcast-sign-test/)
+  assert.doesNotMatch(owner + sponsor + api, /runLocalSignerAcceptance|signMessageV2|wallet\.trx\.sign|signSponsorTransaction/)
 })
 
-test('local signer acceptance rejects mismatched local vault addresses before requesting a challenge', async () => {
-  let requests = 0
-  await assert.rejects(() => runLocalSignerAcceptance({
-    authClient: { signingChallenge: async () => { requests += 1; return {} }, verifySigningChallenge: async () => ({}) },
-    tronWeb: { isAddress: () => true, defaultAddress: { base58: 'TWrong' }, address: { toHex: value => value } },
-    address, role: 'owner',
-  }), /LOCAL_SIGNER_ADDRESS_MISMATCH/)
-  assert.equal(requests, 0)
-})
-
-
-test('Owner and Sponsor workspaces expose separate sign-only acceptance actions', async () => {
-  const { readFile } = await import('node:fs/promises')
-  const owner = await readFile(new URL('../src/TRXMainnetPanel.jsx', import.meta.url), 'utf8')
-  const sponsor = await readFile(new URL('../src/SponsorWalletManager.jsx', import.meta.url), 'utf8')
-  assert.match(owner, /role: 'owner'/)
-  assert.match(sponsor, /role: 'sponsor'/)
-  assert.match(owner, /Run sign-only acceptance/)
-  assert.match(sponsor, /Run sign-only acceptance/)
-  assert.match(owner, /no transaction, fee or broadcast occurred/i)
-  assert.match(sponsor, /no transaction is created or broadcast/i)
-  assert.match(owner, /Saved to the Owner security audit log/)
-  assert.match(sponsor, /Saved to the Sponsor security audit log/)
+test('Render signer acceptance is role-separated and fails closed when the configured identity does not match', async () => {
+  const api = await read('../resource-api/wallet-signer-acceptance-api.mjs')
+  const signer = await read('../resource-api/render-tron-signer.mjs')
+  assert.match(api, /authenticateOwnerSession/)
+  assert.match(api, /authenticateSponsorSession/)
+  assert.match(api, /configured\?\.identitiesDistinct !== true/)
+  assert.match(api, /RENDER_MANAGED_SIGNER_ADDRESS_MISMATCH/)
+  assert.match(api, /RENDER_SIGNER_SIGNATURE_RECOVERY_TEST_FAILED/)
+  assert.match(signer, /RENDER_OWNER_SIGNER_ADDRESS_MISMATCH/)
+  assert.match(signer, /RENDER_SPONSOR_SIGNER_ADDRESS_MISMATCH/)
+  assert.match(signer, /RENDER_SIGNER_ROLE_KEYS_MUST_BE_DISTINCT/)
 })

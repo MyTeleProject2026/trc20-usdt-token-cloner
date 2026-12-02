@@ -13,10 +13,10 @@ function configuredAddress(env, names) {
 /**
  * Validate public Mainnet wallet identities only.
  *
- * Owner and Sponsor transaction keys live in separate encrypted browser vaults.
- * The Resource API must never read, derive, or require either wallet's private
- * key. Local signing proves control when the wallet signs the exact challenge
- * or prepared transaction; this report is deliberately address-only.
+ * Owner and Sponsor transaction keys are separate Render service secrets.
+ * The Resource API validates each key against its configured Mainnet address;
+ * neither private key is exposed to the browser or stored in Neon. This report
+ * contains public identity metadata only.
  */
 export function createManagedWalletIdentityReport({ env = process.env } = {}) {
   const ownerAddress = configuredAddress(env, ['TRON_OWNER_ADDRESS', 'TRON_OWNER_WALLET_ADDRESS'])
@@ -35,7 +35,7 @@ export function createManagedWalletIdentityReport({ env = process.env } = {}) {
       addressConfigured: Boolean(ownerAddress),
       address: ownerAddress,
       addressValid: ownerAddressValid,
-      signerCustody: 'encrypted-local-owner-vault',
+      signerCustody: 'render-server-managed',
       ready: ownerAddressValid,
     }),
     sponsor: Object.freeze({
@@ -43,7 +43,7 @@ export function createManagedWalletIdentityReport({ env = process.env } = {}) {
       addressConfigured: Boolean(sponsorAddress),
       address: sponsorAddress,
       addressValid: sponsorAddressValid,
-      signerCustody: 'encrypted-local-sponsor-vault',
+      signerCustody: 'render-server-managed',
       ready: sponsorAddressValid,
     }),
     identitiesDistinct,

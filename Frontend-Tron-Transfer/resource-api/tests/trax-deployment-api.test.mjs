@@ -24,7 +24,7 @@ function make(overrides={}) {
     estimateEnergy:overrides.estimateEnergy,
     readResources:overrides.readResources,
     getBalance:overrides.getBalance,
-    kmsSigner:overrides.kmsSigner,
+    managedSigner:overrides.managedSigner,
     calculateBudget:overrides.calculateBudget,
     assertBudget:overrides.assertBudget,
     assertIntegrity:overrides.assertIntegrity,
@@ -58,8 +58,11 @@ test('deployment readiness reports artifact and ledger gates without signing or 
  await api.handle(req(),res(),new URL('https://api.test/api/owner/deployment/readiness'),null)
  assert.equal(replies[0].status,200)
  assert.equal(replies[0].payload.readyForPreparation,true)
- assert.equal(replies[0].payload.signerCustody,'encrypted-local-owner-vault')
+ assert.equal(replies[0].payload.signerCustody,'render-server-signer-unavailable')
  assert.equal(replies[0].payload.executionEnabled,false)
+ assert.equal(replies[0].payload.walletSignatureRequired,false)
+ assert.equal(replies[0].payload.automaticExecutionEnabled,false)
+ assert.equal(Object.keys(replies[0].payload).filter(key=>key==='automaticExecutionEnabled').length,1)
 })
 test('deployment readiness and confirmation block a mismatched database identity', async()=>{
  const {api,replies}=make({env:{OWNER_ADMIN_EXPECTED_DATABASE_IDENTITY_SHA256:'f'.repeat(64)}})
@@ -69,7 +72,7 @@ test('deployment readiness and confirmation block a mismatched database identity
  assert.equal(replies[0].payload.blocker,'TRAX_DEPLOYMENT_DATABASE_TARGET_IDENTITY_NOT_VERIFIED')
  await api.handle(req('POST',{operationId:'123e4567-e89b-42d3-a456-426614174000',intentSha256:'d'.repeat(64),confirmationPhrase:'CONFIRM TRӾ MAINNET DEPLOYMENT'}),res(),new URL('https://api.test/api/owner/deployment/confirm'),null)
  assert.equal(replies[1].status,423)
- assert.equal(replies[1].payload.error,'TRAX_DEPLOYMENT_EXECUTION_GATES_LOCKED')
+ assert.equal(replies[1].payload.error,'TRAX_DEPLOYMENT_AUTO_EXECUTION_DISABLED')
  await api.handle(req(),res(),new URL('https://api.test/api/owner/deployment/123e4567-e89b-42d3-a456-426614174000'),null)
  assert.equal(replies[2].status,503)
  assert.equal(replies[2].payload.error,'TRAX_DEPLOYMENT_DATABASE_TARGET_IDENTITY_NOT_VERIFIED')
@@ -133,7 +136,7 @@ test('deployment confirmation is locked even when readiness checks pass', async(
  const {api,replies}=make()
  await api.handle(req('POST',{operationId:'123e4567-e89b-42d3-a456-426614174000',intentSha256:'d'.repeat(64),confirmationPhrase:'CONFIRM TRӾ MAINNET DEPLOYMENT'}),res(),new URL('https://api.test/api/owner/deployment/confirm'),null)
  assert.equal(replies[0].status,423)
- assert.equal(replies[0].payload.error,'TRAX_DEPLOYMENT_EXECUTION_GATES_LOCKED')
+ assert.equal(replies[0].payload.error,'TRAX_DEPLOYMENT_AUTO_EXECUTION_DISABLED')
 })
 
 
@@ -147,7 +150,7 @@ test('deployment confirmation accepts full-size local Owner Wallet transaction p
   padding:'x'.repeat(9000),
  }),res(),new URL('https://api.test/api/owner/deployment/confirm'),null)
  assert.equal(replies[0].status,423)
- assert.equal(replies[0].payload.error,'TRAX_DEPLOYMENT_EXECUTION_GATES_LOCKED')
+ assert.equal(replies[0].payload.error,'TRAX_DEPLOYMENT_AUTO_EXECUTION_DISABLED')
 })
 
 test('deployment confirmation refuses to claim an operation without a local Owner Wallet signature', async()=>{
@@ -163,44 +166,42 @@ test('deployment confirmation refuses to claim an operation without a local Owne
   intentSha256:'d'.repeat(64),
   confirmationPhrase:'CONFIRM TRӾ MAINNET DEPLOYMENT',
  }),res(),new URL('https://api.test/api/owner/deployment/confirm'),null)
- assert.equal(replies[0].status,409)
- assert.equal(replies[0].payload.error,'TRAX_DEPLOYMENT_OWNER_SIGNATURE_REQUIRED')
+ assert.equal(replies[0].status,423)
+ assert.equal(replies[0].payload.error,'TRAX_DEPLOYMENT_AUTO_EXECUTION_DISABLED')
 })
 
-test('deployment confirmation persists verified local signature without broadcasting', async()=>{
+test('automatic deployment execution signs, persists and broadcasts once through the Render Owner signer', async()=>{
  const state={value:'prepared'}
  const events=[]
  const artifact={contractName:'Restricted1TRAX',compiler:'solc 0.8.25',artifactSha256:'4'.repeat(64),creationBytecodeSha256:'2'.repeat(64),runtimeBytecodeSha256:'3'.repeat(64),sourceSha256:'1'.repeat(64),abi:[],bytecode:'6000',deployedBytecode:'6001'}
  const rawDataHex='bb'.repeat(32), txID=createHash('sha256').update(Buffer.from(rawDataHex,'hex')).digest('hex')
  const unsigned={txID,raw_data_hex:rawDataHex,raw_data:{expiration:Date.now()+120000,fee_limit:1000000,contract:[{type:'CreateSmartContract',parameter:{value:{owner_address:'41'+'11'.repeat(20),new_contract:{bytecode:'6000'}}}}]}}
  const signed={...unsigned,signature:['c'.repeat(130)]}
- const db={async query(sql,params=[]){
+ const db={async query(sql){
   if(sql.includes('to_regclass')) return {rows:[{deployments_table:'tron_transfer_deployments'}]}
   if(sql.includes("SET state='confirming'")) { state.value='confirming'; return {rows:[{operation_id:'123e4567-e89b-42d3-a456-426614174000',owner_address:owner,intent:{feeLimitSun:'1000000'},intent_sha256:'d'.repeat(64),artifact_sha256:'4'.repeat(64),creation_bytecode_sha256:'2'.repeat(64),runtime_bytecode_sha256:'3'.repeat(64),transaction_id:unsigned.txID,unsigned_transaction:unsigned,state:'confirming'}]} }
   if(sql.includes("SET signed_transaction")) { events.push('persist-signed'); state.value='signed'; return {rows:[{operation_id:'123e4567-e89b-42d3-a456-426614174000'}]} }
   if(sql.includes("SET state='broadcast-unknown'")) { events.push('persist-broadcast-unknown'); state.value='broadcast-unknown'; return {rows:[{operation_id:'123e4567-e89b-42d3-a456-426614174000'}]} }
-  if(sql.includes("SET state='broadcast'")) { state.value='broadcast'; return {rows:[]} }
+  if(sql.includes("SET state='broadcast'")) { events.push('persist-broadcast'); state.value='broadcast'; return {rows:[]} }
   return {rows:[]}
  }}
- const fakeTron={fullNode:{headers:{}},address:{toHex:()=> '41'+'11'.repeat(20)} ,trx:{sendRawTransaction:async()=>{events.push('broadcast');assert.equal(state.value,'broadcast-unknown');return {result:true}}}}
+ const fakeTron={fullNode:{headers:{}},address:{toHex:()=> '41'+'11'.repeat(20)},trx:{}}
  const {api,replies}=make({
-  env:{TRAX_DEPLOYMENT_EXECUTION_ENABLED:'true',TRAX_DEPLOYMENT_MAINNET_ACK:'CONFIRM_ARTIFACT_PINNED_TRAX_DEPLOYMENT',TRAX_DEPLOYMENT_LEDGER_DURABLE:'true',TRAX_DEPLOYMENT_LEDGER_BACKUP_VERIFIED:'true',TRAX_DEPLOYMENT_LEDGER_RESTORE_TESTED:'true'},
+  env:{TRON_RENDER_SIGNING_ENABLED:'true',TRON_MANAGED_AUTO_EXECUTION_ENABLED:'true',TRAX_DEPLOYMENT_EXECUTION_ENABLED:'true',TRAX_DEPLOYMENT_MAINNET_ACK:'CONFIRM_ARTIFACT_PINNED_TRAX_DEPLOYMENT',TRAX_DEPLOYMENT_LEDGER_DURABLE:'true',TRAX_DEPLOYMENT_LEDGER_BACKUP_VERIFIED:'true',TRAX_DEPLOYMENT_LEDGER_RESTORE_TESTED:'true',TRAX_SOURCE_SHA256:'1'.repeat(64),TRAX_CREATION_BYTECODE_SHA256:'2'.repeat(64),TRAX_RUNTIME_BYTECODE_SHA256:'3'.repeat(64),TRAX_DEPLOYMENT_ARTIFACT_SHA256:'4'.repeat(64)},
   database:db,artifactLoader:async()=>artifact,tronWebFactory:()=>fakeTron,
-  assertIntegrity:()=>true,predictAddress:()=> 'T'+'A'.repeat(33),estimateEnergy:async()=>({energyUsed:1}),readResources:async()=>({}),
-  calculateBudget:()=>({}),assertBudget:()=>true,
-  session:{address:owner,sessionId:1},
-  
-  broadcastDeployment:async()=>{events.push('broadcast');assert.equal(state.value,'broadcast-unknown');return {result:true}},
+  managedSigner:{async signPreparedTransaction({role,transaction}){events.push('render-sign');assert.equal(role,'owner');assert.equal(transaction.txID,txID);return {signerAddress:owner,signedTransaction:signed}}},
+  assertIntegrity:()=>true,predictAddress:()=> 'T'+'A'.repeat(33),estimateEnergy:async()=>({energyUsed:1}),readResources:async()=>({}),getBalance:async()=> '0',calculateBudget:()=>({}),assertBudget:()=>true,
+  broadcastDeployment:async(_client,tx)=>{events.push('broadcast');assert.equal(state.value,'broadcast-unknown');assert.equal(tx.txID,txID);return {result:true,txid:txID}},
  })
- await api.handle(req('POST',{operationId:'123e4567-e89b-42d3-a456-426614174000',intentSha256:'d'.repeat(64),confirmationPhrase:'CONFIRM TRӾ MAINNET DEPLOYMENT',signedTransaction:signed}),res(),new URL('https://api.test/api/owner/deployment/confirm'),null)
- assert.deepEqual(events,['persist-signed'])
- assert.equal(state.value,'signed')
- assert.equal(replies[0].status,200)
- assert.equal(replies[0].payload.broadcastApproval.required,true)
- assert.match(replies[0].payload.broadcastApproval.confirmationPhrase,/^BROADCAST TRӾ MAINNET /)
+ await api.handle(req('POST',{operationId:'123e4567-e89b-42d3-a456-426614174000',intentSha256:'d'.repeat(64),autoExecute:true}),res(),new URL('https://api.test/api/owner/deployment/confirm'),null)
+ assert.deepEqual(events,['render-sign','persist-signed','persist-broadcast-unknown','broadcast','persist-broadcast'])
+ assert.equal(state.value,'broadcast')
+ assert.equal(replies[0].status,202)
+ assert.equal(replies[0].payload.deployment.state,'broadcast')
+ assert.equal(replies[0].payload.recovery.automaticRebroadcast,false)
 })
 
-test('signing stage never attempts a broadcast, even when execution gates are enabled', async()=>{
+test('automatic deployment records an ambiguous broadcast and never retries it', async()=>{
  const state={value:'prepared'}, events=[]
  const artifact={contractName:'Restricted1TRAX',compiler:'solc 0.8.25',artifactSha256:'4'.repeat(64),creationBytecodeSha256:'2'.repeat(64),runtimeBytecodeSha256:'3'.repeat(64),sourceSha256:'1'.repeat(64),abi:[],bytecode:'6000',deployedBytecode:'6001'}
  const rawDataHex='bb'.repeat(32), txID=createHash('sha256').update(Buffer.from(rawDataHex,'hex')).digest('hex')
@@ -215,44 +216,26 @@ test('signing stage never attempts a broadcast, even when execution gates are en
  }}
  const fakeTron={fullNode:{headers:{}},address:{toHex:()=> '41'+'11'.repeat(20)} ,trx:{}}
  const {api,replies}=make({
-  env:{TRAX_DEPLOYMENT_EXECUTION_ENABLED:'true',TRAX_DEPLOYMENT_MAINNET_ACK:'CONFIRM_ARTIFACT_PINNED_TRAX_DEPLOYMENT',TRAX_DEPLOYMENT_LEDGER_DURABLE:'true',TRAX_DEPLOYMENT_LEDGER_BACKUP_VERIFIED:'true',TRAX_DEPLOYMENT_LEDGER_RESTORE_TESTED:'true'},
-  database:db,artifactLoader:async()=>artifact,tronWebFactory:()=>fakeTron,
+  env:{TRON_RENDER_SIGNING_ENABLED:'true',TRON_MANAGED_AUTO_EXECUTION_ENABLED:'true',TRAX_DEPLOYMENT_EXECUTION_ENABLED:'true',TRAX_DEPLOYMENT_MAINNET_ACK:'CONFIRM_ARTIFACT_PINNED_TRAX_DEPLOYMENT',TRAX_DEPLOYMENT_LEDGER_DURABLE:'true',TRAX_DEPLOYMENT_LEDGER_BACKUP_VERIFIED:'true',TRAX_DEPLOYMENT_LEDGER_RESTORE_TESTED:'true'},
+  database:db,artifactLoader:async()=>artifact,tronWebFactory:()=>fakeTron,managedSigner:{async signPreparedTransaction({transaction}){events.push('render-sign');return {signerAddress:owner,signedTransaction:{...transaction,signature:['c'.repeat(130)]}}}},
   assertIntegrity:()=>true,predictAddress:()=> 'T'+'A'.repeat(33),estimateEnergy:async()=>({energyUsed:1}),readResources:async()=>({}),calculateBudget:()=>({}),assertBudget:()=>true,
   session:{address:owner,sessionId:1},
   broadcastDeployment:async()=>{events.push('broadcast-attempt');throw new Error('socket reset')},
  })
- await api.handle(req('POST',{operationId:'123e4567-e89b-42d3-a456-426614174000',intentSha256:'d'.repeat(64),confirmationPhrase:'CONFIRM TRӾ MAINNET DEPLOYMENT',signedTransaction:signed}),res(),new URL('https://api.test/api/owner/deployment/confirm'),null)
- assert.deepEqual(events,['signed'])
- assert.equal(state.value,'signed')
- assert.equal(replies[0].status,200)
- assert.equal(replies[0].payload.broadcastApproval.required,true)
- assert.equal(events.includes('broadcast-attempt'),false)
+ await api.handle(req('POST',{operationId:'123e4567-e89b-42d3-a456-426614174000',intentSha256:'d'.repeat(64),autoExecute:true}),res(),new URL('https://api.test/api/owner/deployment/confirm'),null)
+ assert.deepEqual(events,['render-sign','signed','unknown','broadcast-attempt'])
+ assert.equal(state.value,'broadcast-unknown')
+ assert.equal(replies[0].status,202)
+ assert.equal(replies[0].payload.deployment.state,'broadcast-unknown')
+ assert.equal(replies[0].payload.recovery.automaticRebroadcast,false)
 })
 
 
-test('broadcast endpoint requires exact transaction-specific approval and only broadcasts the persisted signed transaction', async()=>{
- const events=[]
- const artifact={contractName:'Restricted1TRAX',compiler:'solc 0.8.25',artifactSha256:'4'.repeat(64),creationBytecodeSha256:'2'.repeat(64),runtimeBytecodeSha256:'3'.repeat(64),sourceSha256:'1'.repeat(64),abi:[],bytecode:'6000',deployedBytecode:'6001'}
- const rawDataHex='bb'.repeat(32), txID=createHash('sha256').update(Buffer.from(rawDataHex,'hex')).digest('hex')
- const unsigned={txID,raw_data_hex:rawDataHex,raw_data:{expiration:Date.now()+120000,fee_limit:1000000,contract:[{type:'CreateSmartContract',parameter:{value:{owner_address:'41'+'11'.repeat(20),new_contract:{bytecode:'6000'}}}}]}}
- const signed={...unsigned,signature:['c'.repeat(130)]}
- const row={operation_id:'123e4567-e89b-42d3-a456-426614174000',owner_address:owner,intent:{feeLimitSun:'1000000'},intent_sha256:'d'.repeat(64),artifact_sha256:'4'.repeat(64),creation_bytecode_sha256:'2'.repeat(64),runtime_bytecode_sha256:'3'.repeat(64),transaction_id:txID,unsigned_transaction:unsigned,signed_transaction:signed,state:'signed'}
- const db={async query(sql){if(sql.includes('to_regclass'))return {rows:[{deployments_table:'tron_transfer_deployments'}]};if(sql.includes('SELECT operation_id,owner_address,intent,intent_sha256'))return {rows:[row]};if(sql.includes("SET state='broadcast-unknown'")){events.push('persist-broadcast-intent');return {rows:[{operation_id:row.operation_id}]}}if(sql.includes("SET state='broadcast'")){events.push('persist-broadcast');return {rows:[]}}return {rows:[]}}}
- const {api,replies}=make({
-  env:{TRAX_DEPLOYMENT_EXECUTION_ENABLED:'true',TRAX_DEPLOYMENT_MAINNET_ACK:'CONFIRM_ARTIFACT_PINNED_TRAX_DEPLOYMENT',TRAX_DEPLOYMENT_LEDGER_DURABLE:'true',TRAX_DEPLOYMENT_LEDGER_BACKUP_VERIFIED:'true',TRAX_DEPLOYMENT_LEDGER_RESTORE_TESTED:'true'},
-  database:db,artifactLoader:async()=>artifact,tronWebFactory:()=>({address:{toHex:()=> '41'+'11'.repeat(20)}}),
-  assertIntegrity:()=>true,predictAddress:()=> 'T'+'A'.repeat(33),estimateEnergy:async()=>({energyUsed:1}),readResources:async()=>({}),calculateBudget:()=>({}),assertBudget:()=>true,
-  verifySigner:async()=>events.push('verify-signer'),verifyPermission:async()=>events.push('verify-permission'),
-  broadcastDeployment:async(_client,tx)=>{assert.equal(tx.txID,txID);events.push('broadcast');return {result:true,txid:txID}},
- })
- const url=new URL('https://api.test/api/owner/deployment/broadcast')
- await api.handle(req('POST',{operationId:row.operation_id,intentSha256:row.intent_sha256,transactionId:txID,confirmationPhrase:'BROADCAST TRӾ MAINNET WRONG000000'}),res(),url,null)
- assert.equal(replies[0].status,400)
- assert.equal(events.length,0)
- await api.handle(req('POST',{operationId:row.operation_id,intentSha256:row.intent_sha256,transactionId:txID,confirmationPhrase:'BROADCAST TRӾ MAINNET '+txID.slice(0,12).toUpperCase()}),res(),url,null)
- assert.equal(replies[1].status,202)
- assert.equal(replies[1].payload.deployment.state,'broadcast')
- assert.deepEqual(events,['verify-signer','verify-permission','persist-broadcast-intent','broadcast','persist-broadcast'])
+test('separate deployment broadcast endpoint is retired to prevent a second submission', async()=>{
+ const {api,replies}=make()
+ await api.handle(req('POST',{operationId:'123e4567-e89b-42d3-a456-426614174000',intentSha256:'d'.repeat(64),transactionId:'a'.repeat(64)}),res(),new URL('https://api.test/api/owner/deployment/broadcast'),null)
+ assert.equal(replies[0].status,410)
+ assert.equal(replies[0].payload.error,'TRAX_SEPARATE_BROADCAST_RETIRED')
 })
 
 test('deployment recovery verifies only the original txID and persists solidified confirmation', async()=>{
@@ -278,7 +261,7 @@ test('deployment recovery verifies only the original txID and persists solidifie
 })
 
 
-test('deployment confirmation verifies recovered signature and live permission before persistence or broadcast', async()=>{
+test('automatic deployment verifies signer and permission before persistence and broadcast', async()=>{
  const events=[]
  const rawDataHex='bb'.repeat(32), txID=createHash('sha256').update(Buffer.from(rawDataHex,'hex')).digest('hex')
  const unsigned={txID,raw_data_hex:rawDataHex,raw_data:{expiration:Date.now()+120000,fee_limit:1000000,contract:[{type:'CreateSmartContract',parameter:{value:{owner_address:'41'+'11'.repeat(20),new_contract:{bytecode:'6000'}}}}]}}
@@ -292,20 +275,19 @@ test('deployment confirmation verifies recovered signature and live permission b
  }}
  const fakeTron={fullNode:{headers:{}},address:{toHex:()=> '41'+'11'.repeat(20)} ,trx:{}}
  const {api,replies}=make({
-  env:{TRAX_DEPLOYMENT_EXECUTION_ENABLED:'true',TRAX_DEPLOYMENT_MAINNET_ACK:'CONFIRM_ARTIFACT_PINNED_TRAX_DEPLOYMENT',TRAX_DEPLOYMENT_LEDGER_DURABLE:'true',TRAX_DEPLOYMENT_LEDGER_BACKUP_VERIFIED:'true',TRAX_DEPLOYMENT_LEDGER_RESTORE_TESTED:'true'},
+  env:{TRON_RENDER_SIGNING_ENABLED:'true',TRON_MANAGED_AUTO_EXECUTION_ENABLED:'true',TRAX_DEPLOYMENT_EXECUTION_ENABLED:'true',TRAX_DEPLOYMENT_MAINNET_ACK:'CONFIRM_ARTIFACT_PINNED_TRAX_DEPLOYMENT',TRAX_DEPLOYMENT_LEDGER_DURABLE:'true',TRAX_DEPLOYMENT_LEDGER_BACKUP_VERIFIED:'true',TRAX_DEPLOYMENT_LEDGER_RESTORE_TESTED:'true'},
   database:db,artifactLoader:async()=>({contractName:'Restricted1TRAX',compiler:'solc 0.8.25',artifactSha256:'4'.repeat(64),creationBytecodeSha256:'2'.repeat(64),runtimeBytecodeSha256:'3'.repeat(64),sourceSha256:'1'.repeat(64),abi:[],bytecode:'6000',deployedBytecode:'6001'}),
-  tronWebFactory:()=>fakeTron,assertIntegrity:()=>true,predictAddress:()=> 'T'+'A'.repeat(33),
+  tronWebFactory:()=>fakeTron,managedSigner:{async signPreparedTransaction({transaction}){return {signerAddress:owner,signedTransaction:{...transaction,signature:['c'.repeat(130)]}}}},assertIntegrity:()=>true,predictAddress:()=> 'T'+'A'.repeat(33),
   estimateEnergy:async()=>({energyUsed:1}),readResources:async()=>({}),calculateBudget:()=>({}),assertBudget:()=>true,
   session:{address:owner,sessionId:1},
   verifySigner:async()=>{events.push('verify-signature')},
   verifyPermission:async()=>{events.push('verify-permission')},
-  broadcastDeployment:async()=>{events.push('broadcast');return {result:true}},
+  broadcastDeployment:async(_client,tx)=>{events.push('broadcast');return {result:true,txid:tx.txID}},
  })
- await api.handle(req('POST',{operationId:'123e4567-e89b-42d3-a456-426614174000',intentSha256:'d'.repeat(64),confirmationPhrase:'CONFIRM TRӾ MAINNET DEPLOYMENT',signedTransaction:signed}),res(),new URL('https://api.test/api/owner/deployment/confirm'),null)
- assert.deepEqual(events,['verify-signature','verify-permission','persist-signed'])
- assert.equal(replies[0].status,200)
- assert.equal(replies[0].payload.deployment.state,'signed')
- assert.equal(events.includes('broadcast'),false)
+ await api.handle(req('POST',{operationId:'123e4567-e89b-42d3-a456-426614174000',intentSha256:'d'.repeat(64),autoExecute:true}),res(),new URL('https://api.test/api/owner/deployment/confirm'),null)
+ assert.deepEqual(events,['verify-signature','verify-permission','persist-signed','persist-broadcast-unknown','broadcast'])
+ assert.equal(replies[0].status,202)
+ assert.equal(replies[0].payload.deployment.state,'broadcast')
 })
 
 test('deployment status exposes only the unsigned transaction while prepared and never exposes signed payloads', async()=>{
@@ -328,57 +310,40 @@ test('deployment signature failure blocks durable signing record and broadcast',
  const db={async query(sql){if(sql.includes('to_regclass'))return {rows:[{deployments_table:'tron_transfer_deployments'}]};if(sql.includes("SET state='confirming'"))return {rows:[{operation_id:'123e4567-e89b-42d3-a456-426614174000',owner_address:owner,intent:{feeLimitSun:'1000000'},intent_sha256:'d'.repeat(64),artifact_sha256:'4'.repeat(64),creation_bytecode_sha256:'2'.repeat(64),runtime_bytecode_sha256:'3'.repeat(64),transaction_id:unsigned.txID,unsigned_transaction:unsigned,state:'confirming'}]};return {rows:[]}}}
  const fakeTron={fullNode:{headers:{}},address:{toHex:()=> '41'+'11'.repeat(20)} ,trx:{}}
  const {api,replies}=make({
-  env:{TRAX_DEPLOYMENT_EXECUTION_ENABLED:'true',TRAX_DEPLOYMENT_MAINNET_ACK:'CONFIRM_ARTIFACT_PINNED_TRAX_DEPLOYMENT',TRAX_DEPLOYMENT_LEDGER_DURABLE:'true',TRAX_DEPLOYMENT_LEDGER_BACKUP_VERIFIED:'true',TRAX_DEPLOYMENT_LEDGER_RESTORE_TESTED:'true'},
-  database:db,tronWebFactory:()=>fakeTron,assertIntegrity:()=>true,predictAddress:()=> 'T'+'A'.repeat(33),
+  env:{TRON_RENDER_SIGNING_ENABLED:'true',TRON_MANAGED_AUTO_EXECUTION_ENABLED:'true',TRAX_DEPLOYMENT_EXECUTION_ENABLED:'true',TRAX_DEPLOYMENT_MAINNET_ACK:'CONFIRM_ARTIFACT_PINNED_TRAX_DEPLOYMENT',TRAX_DEPLOYMENT_LEDGER_DURABLE:'true',TRAX_DEPLOYMENT_LEDGER_BACKUP_VERIFIED:'true',TRAX_DEPLOYMENT_LEDGER_RESTORE_TESTED:'true'},
+  database:db,tronWebFactory:()=>fakeTron,managedSigner:{async signPreparedTransaction({transaction}){return {signerAddress:owner,signedTransaction:{...transaction,signature:['c'.repeat(130)]}}}},assertIntegrity:()=>true,predictAddress:()=> 'T'+'A'.repeat(33),
   estimateEnergy:async()=>({energyUsed:1}),readResources:async()=>({}),calculateBudget:()=>({}),assertBudget:()=>true,
   session:{address:owner,sessionId:1},
   verifySigner:async()=>{events.push('verify-signature');throw new Error('bad recovered signer')},
   verifyPermission:async()=>{events.push('verify-permission')},
   broadcastDeployment:async()=>{events.push('broadcast');return {result:true}},
  })
- await api.handle(req('POST',{operationId:'123e4567-e89b-42d3-a456-426614174000',intentSha256:'d'.repeat(64),confirmationPhrase:'CONFIRM TRӾ MAINNET DEPLOYMENT',signedTransaction:signed}),res(),new URL('https://api.test/api/owner/deployment/confirm'),null)
+ await api.handle(req('POST',{operationId:'123e4567-e89b-42d3-a456-426614174000',intentSha256:'d'.repeat(64),autoExecute:true}),res(),new URL('https://api.test/api/owner/deployment/confirm'),null)
  assert.deepEqual(events,['verify-signature'])
  assert.equal(replies[0].status,503)
  assert.equal(events.includes('broadcast'),false)
 })
 
 
-test('managed KMS deployment signing persists the Owner signature without accepting a client signature or broadcasting', async()=>{
- const events=[]
- const operationId='123e4567-e89b-42d3-a456-426614174000'
- const artifact={contractName:'Restricted1TRAX',compiler:'solc 0.8.25',artifactSha256:'4'.repeat(64),creationBytecodeSha256:'2'.repeat(64),runtimeBytecodeSha256:'3'.repeat(64),sourceSha256:'1'.repeat(64),abi:[],bytecode:'6000',deployedBytecode:'6001'}
- const rawDataHex='bb'.repeat(32), txID=createHash('sha256').update(Buffer.from(rawDataHex,'hex')).digest('hex')
- const unsigned={txID,raw_data_hex:rawDataHex,raw_data:{timestamp:Date.now(),expiration:Date.now()+120000,fee_limit:1000000,contract:[{type:'CreateSmartContract',parameter:{value:{owner_address:'41'+'11'.repeat(20),new_contract:{bytecode:'6000',abi:{entrys:[]}}}}}]}}
- const signed={...unsigned,signature:['c'.repeat(130)]}
- const db={async query(sql){
-  if(sql.includes('to_regclass')) return {rows:[{deployments_table:'tron_transfer_deployments'}]}
-  if(sql.includes("SET state='confirming'")) return {rows:[{operation_id:operationId,owner_address:owner,intent:{feeLimitSun:'1000000'},intent_sha256:'d'.repeat(64),artifact_sha256:'4'.repeat(64),creation_bytecode_sha256:'2'.repeat(64),runtime_bytecode_sha256:'3'.repeat(64),transaction_id:txID,unsigned_transaction:unsigned,state:'confirming'}]}
-  if(sql.includes('SET signed_transaction')) {events.push('persist-signed');return {rows:[{operation_id:operationId,state:'signed',transaction_id:txID}]}}
-  if(sql.includes("SET state='failed'")) {events.push('mark-failed');return {rows:[]}}
-  return {rows:[]}
- }}
+test('TRӾ deployment rejects browser-supplied signatures when Render managed signing is enabled', async()=>{
  const {api,replies}=make({
-  env:{TRON_KMS_SIGNING_ENABLED:'true',TRAX_DEPLOYMENT_EXECUTION_ENABLED:'true',TRAX_DEPLOYMENT_MAINNET_ACK:'CONFIRM_ARTIFACT_PINNED_TRAX_DEPLOYMENT',TRAX_DEPLOYMENT_LEDGER_DURABLE:'true',TRAX_DEPLOYMENT_LEDGER_BACKUP_VERIFIED:'true',TRAX_DEPLOYMENT_LEDGER_RESTORE_TESTED:'true'},
-  database:db,artifactLoader:async()=>artifact,tronWebFactory:()=>({address:{toHex:()=> '41'+'11'.repeat(20)}}),
-  assertIntegrity:()=>true,predictAddress:()=> 'T'+'A'.repeat(33),estimateEnergy:async()=>({energyUsed:1}),readResources:async()=>({}),calculateBudget:()=>({requiredTrxSun:'0'}),assertBudget:()=>true,
-  verifySigner:async(_client,transaction,address)=>{events.push('verify-signer');assert.equal(transaction.signature[0],signed.signature[0]);assert.equal(address,owner)},
-  verifyPermission:async()=>events.push('verify-permission'),
-  kmsSigner:{async signPreparedTransaction(args){events.push('kms-sign');assert.equal(args.role,'owner');assert.equal(args.transaction.txID,txID);assert.equal(args.transaction.signature,undefined);return {signedTransaction:signed,signerAddress:owner,keyArn:'arn:aws:kms:us-east-2:123456789012:key/00000000-0000-0000-0000-000000000001',digest:txID}}},
-  broadcastDeployment:async()=>{events.push('broadcast');throw new Error('broadcast must never run during signing')},
+  env:{TRON_RENDER_SIGNING_ENABLED:'true',TRON_MANAGED_AUTO_EXECUTION_ENABLED:'true',TRAX_DEPLOYMENT_EXECUTION_ENABLED:'true',TRAX_DEPLOYMENT_MAINNET_ACK:'CONFIRM_ARTIFACT_PINNED_TRAX_DEPLOYMENT',TRAX_DEPLOYMENT_LEDGER_DURABLE:'true',TRAX_DEPLOYMENT_LEDGER_BACKUP_VERIFIED:'true',TRAX_DEPLOYMENT_LEDGER_RESTORE_TESTED:'true',TRAX_SOURCE_SHA256:'1'.repeat(64),TRAX_CREATION_BYTECODE_SHA256:'2'.repeat(64),TRAX_RUNTIME_BYTECODE_SHA256:'3'.repeat(64),TRAX_DEPLOYMENT_ARTIFACT_SHA256:'4'.repeat(64)},
+  managedSigner:{async signPreparedTransaction(){throw new Error('must not sign a browser-supplied transaction')}},
  })
- await api.handle(req('POST',{operationId,intentSha256:'d'.repeat(64),confirmationPhrase:'CONFIRM TRӾ MAINNET DEPLOYMENT'}),res(),new URL('https://api.test/api/owner/deployment/confirm'),null)
- assert.equal(replies[0].status,200)
- assert.equal(replies[0].payload.deployment.state,'signed')
- assert.equal(replies[0].payload.broadcastApproval.required,true)
- assert.deepEqual(events,['kms-sign','verify-signer','verify-permission','persist-signed'])
+ await api.handle(req('POST',{operationId:'123e4567-e89b-42d3-a456-426614174000',intentSha256:'d'.repeat(64),autoExecute:true,signedTransaction:{signature:['a'.repeat(130)]}}),res(),new URL('https://api.test/api/owner/deployment/confirm'),null)
+ assert.equal(replies[0].status,400)
+ assert.equal(replies[0].payload.error,'TRAX_DEPLOYMENT_CLIENT_SIGNATURE_REJECTED')
 })
 
-test('managed KMS deployment signing fails closed when the signer adapter is missing', async()=>{
+test('TRӾ automatic deployment fails closed when the Render signer adapter is missing', async()=>{
  const events=[]
  const db={async query(sql){if(sql.includes('to_regclass'))return {rows:[{deployments_table:'tron_transfer_deployments'}]};events.push(sql);return {rows:[]}}}
- const {api,replies}=make({env:{TRON_KMS_SIGNING_ENABLED:'true',TRAX_DEPLOYMENT_EXECUTION_ENABLED:'true',TRAX_DEPLOYMENT_MAINNET_ACK:'CONFIRM_ARTIFACT_PINNED_TRAX_DEPLOYMENT',TRAX_DEPLOYMENT_LEDGER_DURABLE:'true',TRAX_DEPLOYMENT_LEDGER_BACKUP_VERIFIED:'true',TRAX_DEPLOYMENT_LEDGER_RESTORE_TESTED:'true'},database:db})
- await api.handle(req('POST',{operationId:'123e4567-e89b-42d3-a456-426614174000',intentSha256:'d'.repeat(64),confirmationPhrase:'CONFIRM TRӾ MAINNET DEPLOYMENT'}),res(),new URL('https://api.test/api/owner/deployment/confirm'),null)
+ const {api,replies}=make({
+  env:{TRON_RENDER_SIGNING_ENABLED:'true',TRON_MANAGED_AUTO_EXECUTION_ENABLED:'true',TRAX_DEPLOYMENT_EXECUTION_ENABLED:'true',TRAX_DEPLOYMENT_MAINNET_ACK:'CONFIRM_ARTIFACT_PINNED_TRAX_DEPLOYMENT',TRAX_DEPLOYMENT_LEDGER_DURABLE:'true',TRAX_DEPLOYMENT_LEDGER_BACKUP_VERIFIED:'true',TRAX_DEPLOYMENT_LEDGER_RESTORE_TESTED:'true',TRAX_SOURCE_SHA256:'1'.repeat(64),TRAX_CREATION_BYTECODE_SHA256:'2'.repeat(64),TRAX_RUNTIME_BYTECODE_SHA256:'3'.repeat(64),TRAX_DEPLOYMENT_ARTIFACT_SHA256:'4'.repeat(64)},
+  database:db,managedSigner:null,
+ })
+ await api.handle(req('POST',{operationId:'123e4567-e89b-42d3-a456-426614174000',intentSha256:'d'.repeat(64),autoExecute:true}),res(),new URL('https://api.test/api/owner/deployment/confirm'),null)
  assert.equal(replies[0].status,503)
- assert.equal(replies[0].payload.error,'TRAX_DEPLOYMENT_KMS_SIGNER_UNAVAILABLE')
+ assert.equal(replies[0].payload.error,'TRAX_DEPLOYMENT_RENDER_SIGNER_UNAVAILABLE')
  assert.equal(events.some(sql=>sql.includes("SET state='confirming'")),false)
 })

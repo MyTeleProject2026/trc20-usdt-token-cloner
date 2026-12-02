@@ -1,3 +1,5 @@
+> **Architecture status:** This document contains historical acceptance notes from the earlier local-vault / separate Sponsor-session design. For the current unified application-session and Render-managed Owner/Sponsor signer architecture, use [MANAGED_EXECUTION_ACCEPTANCE.md](./MANAGED_EXECUTION_ACCEPTANCE.md). Do not follow legacy instructions below that describe local wallet unlocks, Sponsor-specific session cookies, or browser-local transaction signing as current behavior.
+
 # Tron Transfer production acceptance layer
 
 This release adds a read-only acceptance endpoint and a production smoke command. It does not activate Sponsor writes or authorize Mainnet broadcasts.
