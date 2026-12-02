@@ -18,9 +18,9 @@ Do not paste either private key into ChatGPT, GitHub, source files, build argume
 
 ## Explicit activation and mutual exclusion
 
-`TRON_RENDER_SIGNING_ENABLED` is the explicit signer selection flag. Leave it unset or set to `false` while validating the deployment. When deliberately enabling the Render signer, set it to `true` only after both identity checks below pass.
+`TRON_RENDER_SIGNING_ENABLED` is the transaction-signer selection flag. Keep it `false` during acceptance. For cryptographic acceptance without enabling transaction signing, set `TRON_RENDER_SIGNER_ACCEPTANCE_ENABLED=true` while keeping `TRON_RENDER_SIGNING_ENABLED=false` and `TRON_KMS_SIGNING_ENABLED=false`. This exposes only the authenticated synthetic-digest identity checks; the acceptance-only adapter is not passed to Owner, Sponsor, or deployment transaction APIs and cannot sign a prepared transaction.
 
-`TRON_KMS_SIGNING_ENABLED` must not be `true` at the same time. Conflicting signer modes fail closed. No automatic fallback from a configured managed signer to browser-local signing is allowed.
+`TRON_KMS_SIGNING_ENABLED` must remain `false` during this acceptance path. Conflicting signer modes fail closed. No automatic fallback from a configured managed signer to browser-local signing is allowed. Transaction signing is a separate future release decision and is not part of this staging acceptance change.
 
 The implementation derives both public addresses from their respective private keys at runtime and requires:
 - both key values to be valid secp256k1 private keys;
@@ -56,4 +56,4 @@ Enabling the signer flag alone does not release Owner operation, Sponsor transac
 
 The automated Render signer tests use generated test-only private keys and mocked transaction data. They verify role separation, address matching, exact transaction digest, signature recovery, and fail-closed behavior. They do not submit a transaction to a TRON node and do not broadcast.
 
-The authenticated identity routes can verify actual Render secrets and persist acceptance evidence to Neon without signing a transaction. Actual production acceptance remains pending until both routes succeed against the deployed Resource API. No production wallet identity is replaced.
+The authenticated identity routes can verify actual Render secrets and persist acceptance evidence to Neon without signing a transaction. Use `TRON_RENDER_SIGNER_ACCEPTANCE_ENABLED=true` with `TRON_RENDER_SIGNING_ENABLED=false` and `TRON_KMS_SIGNING_ENABLED=false` for this isolated acceptance mode. Actual acceptance remains pending until both role routes succeed against the intended deployed Resource API. No production wallet identity is replaced.
