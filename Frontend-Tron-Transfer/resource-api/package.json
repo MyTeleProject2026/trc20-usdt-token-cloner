@@ -18,7 +18,6 @@
     "sponsor-ledger:migrate": "node scripts/run-sponsor-ledger-migration.mjs migrate",
     "smoke:production-acceptance": "node scripts/production-acceptance-smoke.mjs",
     "build:trax-artifact": "node scripts/build-trax-deployment-artifact.mjs",
-    "prestart": "npm run build:trax-artifact",
     "owner:recovery-token": "node scripts/create-owner-recovery-token.mjs",
     "database:identity-fingerprint": "node scripts/print-database-identity-fingerprint.mjs",
     "sponsor:recovery-token": "WALLET_ROLE=sponsor node scripts/create-owner-recovery-token.mjs",
