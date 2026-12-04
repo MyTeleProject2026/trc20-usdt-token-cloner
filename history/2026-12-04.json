@@ -1,0 +1,109 @@
+{
+  "schemaVersion": 1,
+  "date": "2026-12-04",
+  "source": "Tron Transfer scheduled production probes",
+  "records": [
+    {
+      "id": 47310971678,
+      "runNumber": 438,
+      "checkedAt": "2026-12-04T09:56:47.003Z",
+      "status": "failure",
+      "conclusion": "failure",
+      "commit": "395eef8f3542d3fb8eeccc42a1ef8d90232bcfa9",
+      "event": "schedule",
+      "url": "https://github.com/MyTeleProject2026/trc20-usdt-token-cloner/actions/runs/47310971678",
+      "results": [
+        {
+          "name": "owner-admin-frontend",
+          "ok": false,
+          "status": 503,
+          "latencyMs": 100,
+          "detail": "empty or unsuccessful frontend response · recovered after 106024 ms (8 attempts)",
+          "metrics": null,
+          "checkedAt": "2026-12-04T09:56:47.003Z"
+        },
+        {
+          "name": "resource-api-health",
+          "ok": false,
+          "status": 429,
+          "latencyMs": 59,
+          "detail": "response was not valid JSON · recovered after 15325 ms (2 attempts)",
+          "metrics": null,
+          "checkedAt": "2026-12-04T09:55:16.360Z"
+        },
+        {
+          "name": "mainnet-rpc-providers",
+          "ok": false,
+          "status": 429,
+          "latencyMs": 56,
+          "detail": "response was not valid JSON · recovered after 15317 ms (2 attempts)",
+          "metrics": null,
+          "checkedAt": "2026-12-04T09:55:16.353Z"
+        },
+        {
+          "name": "tronscan-explorer",
+          "ok": false,
+          "status": 429,
+          "latencyMs": 55,
+          "detail": "response was not valid JSON · recovered after 15319 ms (2 attempts)",
+          "metrics": null,
+          "checkedAt": "2026-12-04T09:55:16.355Z"
+        },
+        {
+          "name": "sponsor-readiness",
+          "ok": false,
+          "status": 429,
+          "latencyMs": 54,
+          "detail": "response was not valid JSON · recovered after 15654 ms (2 attempts)",
+          "metrics": null,
+          "checkedAt": "2026-12-04T09:55:16.691Z"
+        },
+        {
+          "name": "owner-signer-challenge-auth",
+          "ok": false,
+          "status": 429,
+          "latencyMs": 47,
+          "detail": "response was not valid JSON · recovered after 15309 ms (2 attempts)",
+          "metrics": null,
+          "checkedAt": "2026-12-04T09:55:16.347Z"
+        },
+        {
+          "name": "sponsor-signer-challenge-auth",
+          "ok": false,
+          "status": 429,
+          "latencyMs": 56,
+          "detail": "response was not valid JSON · recovered after 15662 ms (2 attempts)",
+          "metrics": null,
+          "checkedAt": "2026-12-04T09:55:16.701Z"
+        },
+        {
+          "name": "runtime-observatory",
+          "ok": false,
+          "status": 429,
+          "latencyMs": 54,
+          "detail": "response was not valid JSON · recovered after 15316 ms (2 attempts)",
+          "metrics": null,
+          "checkedAt": "2026-12-04T09:55:16.356Z"
+        },
+        {
+          "name": "uptime-history",
+          "ok": false,
+          "status": 429,
+          "latencyMs": 55,
+          "detail": "response was not valid JSON · recovered after 15314 ms (2 attempts)",
+          "metrics": null,
+          "checkedAt": "2026-12-04T09:55:16.354Z"
+        },
+        {
+          "name": "render-metrics",
+          "ok": false,
+          "status": 429,
+          "latencyMs": 46,
+          "detail": "response was not valid JSON · recovered after 15323 ms (2 attempts)",
+          "metrics": null,
+          "checkedAt": "2026-12-04T09:55:16.364Z"
+        }
+      ]
+    }
+  ]
+}
