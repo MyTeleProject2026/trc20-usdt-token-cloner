@@ -17,7 +17,7 @@
     "react": "18.3.1",
     "react-dom": "18.3.1",
     "tronweb": "6.5.2",
-    "vite": "6.4.5",
+    "vite": "6.4.6",
     "solc": "0.8.25"
   },
   "overrides": {
